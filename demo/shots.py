@@ -49,9 +49,20 @@ def spec(shape, value, trend, **options):
 # needs roughly 36px more height per row than the card itself.
 FIGURES = {
     "layouts": (
-        "964,396",
+        "1152,432",
         "sugartv-card-layouts.png",
-        [spec("560x200", 145, "rising"), spec("260x300", 145, "rising")],
+        [
+            spec(
+                shape,
+                145,
+                "rising",
+                age=3,
+                rel=1,
+                pred=0,
+                label=f"<b>{shape.replace('x', ' × ')} px</b>",
+            )
+            for shape in ("260x110", "440x160", "260x300")
+        ],
     ),
     "views": (
         "1300,290",

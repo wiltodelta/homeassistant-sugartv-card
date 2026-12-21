@@ -3,11 +3,25 @@
 [![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg?style=for-the-badge)](https://github.com/hacs/integration)
 [![Open your Home Assistant instance and open SugarTV Card inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=wiltodelta&repository=homeassistant-sugartv-card)
 
-A custom Lovelace card for Home Assistant that displays CGM (Continuous Glucose Monitor) data. Supports **Dexcom**, **Nightscout**, **Nocturne**, **Sugar Sense**, **LibreView**, **LibreLink**, **LibreLinkUp**, **Carelink (Medtronic)**, **Tandem**, **Medtrum EasyView**, **Glucifer**, and **Gluroo** with automatic trend detection. [Live demo](https://wiltodelta.github.io/homeassistant-sugartv-card/demo/) · [Project page](https://wiltodelta.com/projects/sugartv/) · by [Victor Kuznetsov](https://wiltodelta.com/).
+Show glucose readings from your existing Home Assistant sensor on a Lovelace dashboard. Your [CGM integration](#supported-integrations) needs to be reporting readings before you [install SugarTV Card via HACS](#installing-via-hacs).
 
-![The same card in a wide slot and in a tall slot](sugartv-card-layouts.png)
+![One synthetic reading in three dashboard slots. The two wide cards show the reading and trend in a row. The tall card stacks them.](sugartv-card-layouts.png)
 
-One card and one config in two slots: it takes the shape it is given.
+All three cards use the same YAML. The synthetic glucose sensor reported 145 mg/dL three minutes ago, up 5 mg/dL from the previous reading. The arrow shows the rising trend.
+
+```yaml
+type: custom:sugartv-card
+glucose_value: sensor.jane_glucose_value
+glucose_trend: sensor.jane_glucose_trend
+relative_time: true
+show_prediction: false
+```
+
+Replace the example entity IDs with yours. You can omit `glucose_trend` if the card [detects it automatically](#supported-integrations).
+
+In the [live demo](https://wiltodelta.github.io/homeassistant-sugartv-card/demo/), switch **Slot shape** from **Wide** to **Tall** to see how the layout changes.
+
+[Project page](https://wiltodelta.com/projects/sugartv/) · by [Victor Kuznetsov](https://wiltodelta.com/).
 
 ## Features
 
@@ -237,8 +251,8 @@ and hiding that would be worse than showing it.
 
 There is no orientation option, on purpose. The card reads the shape of the
 slot it is given and picks the arrangement that fills it, so it stays right when
-you rearrange a dashboard instead of needing to be told again. The two
-arrangements are the pair at the top of this page.
+you rearrange a dashboard instead of needing to be told again. The screenshot at the top shows both
+arrangements at three sizes.
 
 | Slot              | Layout                                     |
 | ----------------- | ------------------------------------------ |
