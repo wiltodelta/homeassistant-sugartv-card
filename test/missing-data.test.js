@@ -374,24 +374,24 @@ describe('Missing data scenarios', () => {
             card = createCard();
         });
 
-        it('_isStale returns true when timestamp is null', () => {
-            expect(card._isStale(null)).toBe(true);
+        it('_ageTier is stale when timestamp is null', () => {
+            expect(card._ageTier(null)).toBe('stale');
         });
 
-        it('_isStale returns true when timestamp is undefined', () => {
-            expect(card._isStale(undefined)).toBe(true);
+        it('_ageTier is stale when timestamp is undefined', () => {
+            expect(card._ageTier(undefined)).toBe('stale');
         });
 
-        it('_isStale returns true when timestamp is "unknown"', () => {
-            expect(card._isStale('unknown')).toBe(true);
+        it('_ageTier is stale when timestamp is "unknown"', () => {
+            expect(card._ageTier('unknown')).toBe('stale');
         });
 
-        it('_isStale returns true when timestamp is "unavailable"', () => {
-            expect(card._isStale('unavailable')).toBe(true);
+        it('_ageTier is stale when timestamp is "unavailable"', () => {
+            expect(card._ageTier('unavailable')).toBe('stale');
         });
 
-        it('_isStale returns true when timestamp is empty string', () => {
-            expect(card._isStale('')).toBe(true);
+        it('_ageTier is stale when timestamp is empty string', () => {
+            expect(card._ageTier('')).toBe('stale');
         });
 
         it('_formatTime returns default time for null timestamp', () => {
@@ -462,38 +462,38 @@ describe('Missing data scenarios', () => {
             card = createCard();
         });
 
-        it('_isStale returns true for 16-minute-old timestamp', () => {
+        it('_ageTier is stale for 16-minute-old timestamp', () => {
             const old = new Date(Date.now() - 16 * 60 * 1000).toISOString();
-            expect(card._isStale(old)).toBe(true);
+            expect(card._ageTier(old)).toBe('stale');
         });
 
-        it('_isStale returns true for 1-hour-old timestamp', () => {
+        it('_ageTier is stale for 1-hour-old timestamp', () => {
             const old = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-            expect(card._isStale(old)).toBe(true);
+            expect(card._ageTier(old)).toBe('stale');
         });
 
-        it('_isStale returns true for 24-hour-old timestamp', () => {
+        it('_ageTier is stale for 24-hour-old timestamp', () => {
             const old = new Date(
                 Date.now() - 24 * 60 * 60 * 1000,
             ).toISOString();
-            expect(card._isStale(old)).toBe(true);
+            expect(card._ageTier(old)).toBe('stale');
         });
 
-        it('_isStale returns false at exactly 15 minutes (boundary)', () => {
+        it('_ageTier is not stale at exactly 15 minutes (boundary)', () => {
             // Freeze time so the boundary timestamp matches Date.now() inside
-            // _isStale to the millisecond; otherwise sub-ms drift between
+            // _ageTier to the millisecond; otherwise sub-ms drift between
             // building `boundary` and the assertion makes this test flaky.
             vi.useFakeTimers();
             const now = Date.now();
             vi.setSystemTime(now);
             const boundary = new Date(now - 15 * 60 * 1000).toISOString();
-            expect(card._isStale(boundary)).toBe(false);
+            expect(card._ageTier(boundary)).not.toBe('stale');
             vi.useRealTimers();
         });
 
-        it('_isStale returns false for 14-minute-old timestamp', () => {
+        it('_ageTier is not stale for 14-minute-old timestamp', () => {
             const recent = new Date(Date.now() - 14 * 60 * 1000).toISOString();
-            expect(card._isStale(recent)).toBe(false);
+            expect(card._ageTier(recent)).not.toBe('stale');
         });
     });
 
@@ -1074,9 +1074,9 @@ describe('Missing data scenarios', () => {
             expect(card._calculateDelta()).toBeNull();
         });
 
-        it('_isStale returns true for initial null timestamp', () => {
+        it('_ageTier is stale for initial null timestamp', () => {
             const card = createCard();
-            expect(card._isStale(card._data.reading_time)).toBe(true);
+            expect(card._ageTier(card._data.reading_time)).toBe('stale');
         });
 
         it('_getGlucoseZone returns empty for initial null value', () => {

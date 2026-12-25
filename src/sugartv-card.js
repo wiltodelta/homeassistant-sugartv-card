@@ -60,6 +60,8 @@ class SugarTvCard extends LitElement {
     // .time is 6u in the stylesheet, and may shrink to this fraction of it
     // before the card would rather clip than go on shrinking.
     static TIME_UNITS = 6;
+    // .prediction and .insulin, before their px floor.
+    static NOTE_UNITS = 2.7;
     static MIN_TIME_SCALE = 0.6;
 
     // The longest reading each unit can render: "400" and "22.2". The width
@@ -178,14 +180,44 @@ class SugarTvCard extends LitElement {
         };
     }
 
-    static getStubConfig() {
+    /*
+     * The sensor a new card starts on, so the picker preview and the editor open
+     * on the user's own reading instead of "N/A". The device class is decisive;
+     * a unit alone is not, since delta sensors carry the glucose unit too, so
+     * there the id has to end the way a known integration names its reading.
+     */
+    static findGlucoseSensor(states = {}) {
+        const sensors = Object.keys(states).filter((id) =>
+            id.startsWith('sensor.'),
+        );
+        const attribute = (id, name) => states[id]?.attributes?.[name];
+        const tails = Object.values(VALUE_SUFFIXES);
+        return (
+            sensors.find(
+                (id) =>
+                    attribute(id, 'device_class') ===
+                    SugarTvCard.GLUCOSE_DEVICE_CLASS,
+            ) ||
+            sensors.find(
+                (id) =>
+                    String(
+                        attribute(id, 'unit_of_measurement'),
+                    ).toLowerCase() in SugarTvCard.UNIT_ALIASES &&
+                    tails.some((tail) => siblingEntityId(id, tail, tail)),
+            )
+        );
+    }
+
+    static getStubConfig(hass) {
         // No thresholds here on purpose. A stub is created before the user has
         // picked their sensor, so its unit is unknowable; writing mg/dL numbers
         // would save them into every new card, including mmol ones. setConfig
         // fills the right defaults in once the entity is readable.
         return {
             type: 'custom:sugartv-card',
-            glucose_value: 'sensor.jane_glucose_value',
+            glucose_value:
+                SugarTvCard.findGlucoseSensor(hass?.states) ||
+                'sensor.jane_glucose_value',
             show_prediction: true,
             color_thresholds: true,
         };
@@ -194,7 +226,10 @@ class SugarTvCard extends LitElement {
     static getConfigForm() {
         // Static, so there is no instance to read a hass from. The language has
         // to come off the frontend itself or every label here is English (#101).
-        const localize = getLocalizer({}, { language: frontendLanguage() });
+        const language = frontendLanguage();
+        const localize = getLocalizer({}, { language });
+        const { 'mg/dL': mgdl, 'mmol/L': mmoll } =
+            SugarTvCard.DEFAULT_THRESHOLDS;
         return {
             schema: [
                 {
@@ -233,6 +268,8 @@ class SugarTvCard extends LitElement {
                 },
                 {
                     name: 'show_prediction',
+                    // The editor draws an unset switch as off unless told.
+                    default: true,
                     selector: { boolean: {} },
                 },
                 {
@@ -245,6 +282,7 @@ class SugarTvCard extends LitElement {
                 },
                 {
                     name: 'color_thresholds',
+                    default: true,
                     selector: { boolean: {} },
                 },
                 {
@@ -256,56 +294,17 @@ class SugarTvCard extends LitElement {
                             type: 'grid',
                             name: '',
                             flatten: true,
-                            schema: [
-                                {
-                                    name: 'urgent_low',
-                                    default: 54,
-                                    selector: {
-                                        number: {
-                                            min: 0,
-                                            max: 500,
-                                            mode: 'box',
-                                            step: 'any',
-                                        },
+                            schema: Object.keys(mgdl).map((name) => ({
+                                name,
+                                selector: {
+                                    number: {
+                                        min: 0,
+                                        max: 500,
+                                        mode: 'box',
+                                        step: 'any',
                                     },
                                 },
-                                {
-                                    name: 'low',
-                                    default: 70,
-                                    selector: {
-                                        number: {
-                                            min: 0,
-                                            max: 500,
-                                            mode: 'box',
-                                            step: 'any',
-                                        },
-                                    },
-                                },
-                                {
-                                    name: 'high',
-                                    default: 180,
-                                    selector: {
-                                        number: {
-                                            min: 0,
-                                            max: 500,
-                                            mode: 'box',
-                                            step: 'any',
-                                        },
-                                    },
-                                },
-                                {
-                                    name: 'urgent_high',
-                                    default: 250,
-                                    selector: {
-                                        number: {
-                                            min: 0,
-                                            max: 500,
-                                            mode: 'box',
-                                            step: 'any',
-                                        },
-                                    },
-                                },
-                            ],
+                            })),
                         },
                     ],
                 },
@@ -328,6 +327,16 @@ class SugarTvCard extends LitElement {
                 };
                 return labels[schema.name] || undefined;
             },
+            // Both units: the form is static and cannot know which one the
+            // sensor reports, and an mg/dL placeholder misleads a mmol user.
+            computeHelper: ({ name }) =>
+                name in mgdl
+                    ? `${mgdl[name]} ${localize('units.mgdl')} / ${mmoll[
+                          name
+                      ].toLocaleString(language, {
+                          minimumFractionDigits: 1,
+                      })} ${localize('units.mmoll')}`
+                    : undefined,
         };
     }
 
@@ -335,6 +344,7 @@ class SugarTvCard extends LitElement {
         super();
         this._data = this._getInitialDataState();
         this._valueScale = 1;
+        this._onFontsLoaded = () => this.requestUpdate();
     }
 
     connectedCallback() {
@@ -348,11 +358,22 @@ class SugarTvCard extends LitElement {
                 'https://fonts.googleapis.com/css2?family=Roboto:wght@400&display=swap';
             document.head.appendChild(link);
         }
+        // Every fitted size is measured in the font on screen, which is the
+        // fallback until Roboto arrives.
+        this._fonts = document.fonts;
+        this._fonts?.addEventListener('loadingdone', this._onFontsLoaded);
+        // Resizing the slot renders nothing, but moves what fits in it.
+        if (globalThis.ResizeObserver) {
+            this._resizes = new ResizeObserver(() => this._fit());
+            this._resizes.observe(this);
+        }
         this._syncAgeTicker();
     }
 
     disconnectedCallback() {
         super.disconnectedCallback?.();
+        this._resizes?.disconnect();
+        this._fonts?.removeEventListener('loadingdone', this._onFontsLoaded);
         this._stopAgeTicker();
     }
 
@@ -517,64 +538,48 @@ class SugarTvCard extends LitElement {
                 ...this._groupingOption(),
             });
 
-        const formatMmol = (val1, val2) =>
-            val2 ? `${nf(val1)}-${nf(val2)}` : nf(val1);
+        const amounts = isMgdl
+            ? { slight: '15-30', plain: '30-45', quick: '45' }
+            : {
+                  slight: `${nf(0.8)}-${nf(1.7)}`,
+                  plain: `${nf(1.7)}-${nf(2.5)}`,
+                  quick: nf(2.5),
+              };
+        // A word, so in the language's locale rather than the number one.
+        const minutes = SugarTvCard.formatCount(this._locale(), 15, 'minute');
+        // `short` is the same forecast for a slot too narrow for the sentence.
+        const forecast = (icon, direction, pace) => {
+            const quick = pace === 'quick';
+            const [mark, sign] =
+                direction === 'rise' ? ['> ', '+'] : ['< ', '\u2212'];
+            return {
+                icon,
+                prediction: localize(
+                    `predictions.${direction}_${quick ? 'over' : 'in'}`,
+                    amounts[pace],
+                    u,
+                ),
+                short: `${quick ? mark : ''}${sign}${amounts[pace]} ${u} / ${minutes}`,
+            };
+        };
 
         return {
-            rising_quickly: {
-                icon: 'mdi:chevron-double-up',
-                prediction: localize(
-                    'predictions.rise_over',
-                    isMgdl ? '45' : formatMmol(2.5),
-                    u,
-                ),
-            },
-            rising: {
-                icon: 'mdi:arrow-up',
-                prediction: localize(
-                    'predictions.rise_in',
-                    isMgdl ? '30-45' : formatMmol(1.7, 2.5),
-                    u,
-                ),
-            },
-            rising_slightly: {
-                icon: 'mdi:arrow-top-right',
-                prediction: localize(
-                    'predictions.rise_in',
-                    isMgdl ? '15-30' : formatMmol(0.8, 1.7),
-                    u,
-                ),
-            },
-            steady: {
-                icon: 'mdi:arrow-right',
-            },
-            falling_slightly: {
-                icon: 'mdi:arrow-bottom-right',
-                prediction: localize(
-                    'predictions.fall_in',
-                    isMgdl ? '15-30' : formatMmol(0.8, 1.7),
-                    u,
-                ),
-            },
-            falling: {
-                icon: 'mdi:arrow-down',
-                prediction: localize(
-                    'predictions.fall_in',
-                    isMgdl ? '30-45' : formatMmol(1.7, 2.5),
-                    u,
-                ),
-            },
-            falling_quickly: {
-                icon: 'mdi:chevron-double-down',
-                prediction: localize(
-                    'predictions.fall_over',
-                    isMgdl ? '45' : formatMmol(2.5),
-                    u,
-                ),
-            },
-            unknown: {
-                icon: 'mdi:help-circle-outline',
-            },
+            rising_quickly: forecast('mdi:chevron-double-up', 'rise', 'quick'),
+            rising: forecast('mdi:arrow-up', 'rise', 'plain'),
+            rising_slightly: forecast('mdi:arrow-top-right', 'rise', 'slight'),
+            steady: { icon: 'mdi:arrow-right' },
+            falling_slightly: forecast(
+                'mdi:arrow-bottom-right',
+                'fall',
+                'slight',
+            ),
+            falling: forecast('mdi:arrow-down', 'fall', 'plain'),
+            falling_quickly: forecast(
+                'mdi:chevron-double-down',
+                'fall',
+                'quick',
+            ),
+            unknown: { icon: 'mdi:help-circle-outline' },
         };
     }
 
@@ -682,19 +687,14 @@ class SugarTvCard extends LitElement {
      * else had put on the host lived until the next glucose reading.
      */
     _syncHostClasses() {
-        const { value, reading_time } = this._data;
-
         /*
          * One read of the ladder, so the two rungs cannot disagree about a
          * clock that moves between them.
          */
-        const ageTier = this._ageTier(reading_time);
+        const ageTier = this._readingTier();
         // The lighter fade is opt-in; the stale one is not, and never was.
         const isAging = this.config?.dim_by_age === true && ageTier === 'aging';
-        const zoneClass =
-            this.config?.color_thresholds !== false
-                ? this._getGlucoseZone(value)
-                : '';
+        const zoneClass = this._activeZone();
 
         this.classList.toggle('stale', ageTier === 'stale');
         this.classList.toggle('aging', isAging);
@@ -706,11 +706,85 @@ class SugarTvCard extends LitElement {
         }
     }
 
+    // No readable value means a dead sensor, however recently it died.
+    _readingTier() {
+        const { value, reading_time } = this._data;
+        return this._isReadable(value) ? this._ageTier(reading_time) : 'stale';
+    }
+
+    _activeZone() {
+        return this.config?.color_thresholds !== false
+            ? this._getGlucoseZone(this._data.value)
+            : '';
+    }
+
     updated() {
+        this._fit();
+    }
+
+    _fit() {
         this._measureValueFit();
         this._measureValueWidth();
         this._measureValueDescent();
         this._measureTimeFit();
+        this._measureNotes();
+    }
+
+    static availableWidth(container, unit) {
+        return container.clientWidth - 2 * SugarTvCard.PADDING_UNITS * unit;
+    }
+
+    static MIN_NOTE_PX = 9;
+
+    /**
+     * Fit the forecast and the insulin line.
+     *
+     * The stylesheet keeps both at a readable size in short slots, where 2.7u
+     * is 4px, but only as far as they still fit on one line, which it works out
+     * from their width in ems. Where even that leaves the forecast sentence
+     * under MIN_NOTE_PX, its short form is drawn instead.
+     */
+    _measureNotes() {
+        const find = (sel) => this.renderRoot?.querySelector?.(sel);
+        const value = find('.value');
+        const container = find('.container');
+
+        for (const name of ['insulin', 'prediction']) {
+            const note = find(`.${name}`);
+            const context = note && SugarTvCard.measuringContextFor(note);
+            const fontSize =
+                note && parseFloat(getComputedStyle(note).fontSize);
+            if (!context || !fontSize) continue;
+
+            // Rounded up, so the line never wraps on a subpixel.
+            const ems = (text) =>
+                Math.ceil(
+                    (context.measureText(text.trim()).width / fontSize) * 10 +
+                        1,
+                ) / 10;
+            let width = ems(note.textContent);
+
+            if (name === 'prediction') {
+                const unit = this._valueUnitPx(value);
+                const [full, short] = note.children;
+                const available = SugarTvCard.availableWidth(container, unit);
+                width = ems(full.textContent);
+                // Capped at the time's size as in the stylesheet: a card that
+                // is small all over has nothing to gain from the short form.
+                const wanted = Math.min(
+                    SugarTvCard.MIN_NOTE_PX,
+                    SugarTvCard.TIME_UNITS * unit,
+                );
+                const useShort =
+                    SugarTvCard.NOTE_UNITS * unit < wanted &&
+                    available / width < wanted;
+                note.classList.toggle('is-short', useShort);
+                if (useShort) width = ems(short.textContent);
+            }
+            if (note.style.getPropertyValue('--note-em') !== String(width)) {
+                note.style.setProperty('--note-em', String(width));
+            }
+        }
     }
 
     /**
@@ -740,8 +814,7 @@ class SugarTvCard extends LitElement {
         if (!wrapper || !container || !line || !value || !text) return;
 
         const unit = this._valueUnitPx(value);
-        const available =
-            container.clientWidth - 2 * SugarTvCard.PADDING_UNITS * unit;
+        const available = SugarTvCard.availableWidth(container, unit);
         // Read off the markup rather than the config, so the fit follows
         // wherever render() put the time: on a line of its own it shares the
         // width with nothing and may take all of it.
@@ -1301,10 +1374,17 @@ class SugarTvCard extends LitElement {
 
         // hour12 has to be stated: left to Intl it follows the locale, which
         // is exactly the assumption Home Assistant's own setting overrides.
+        const amPm = this._useAmPm();
         const options = {
-            hour: '2-digit',
+            hour: amPm ? 'numeric' : '2-digit',
             minute: '2-digit',
-            hour12: this._useAmPm(),
+            hour12: amPm,
+            // The profile can ask for the server's time zone instead of the
+            // browser's.
+            timeZone:
+                this.hass?.locale?.time_zone === 'server'
+                    ? this.hass.config?.time_zone
+                    : undefined,
         };
 
         return new Date(timestamp).toLocaleTimeString(locale, options);
@@ -1418,16 +1498,21 @@ class SugarTvCard extends LitElement {
                     return SugarTvCard.trimAbbreviationDots(text);
                 }
             }
-            return SugarTvCard.trimAbbreviationDots(
-                new Intl.NumberFormat(locale || undefined, {
-                    style: 'unit',
-                    unit,
-                    unitDisplay: 'short',
-                }).format(amount),
-            );
+            return SugarTvCard.formatCount(locale, amount, unit);
         } catch (e) {
             return null;
         }
+    }
+
+    // "15 min", with no tense.
+    static formatCount(locale, amount, unit) {
+        return SugarTvCard.trimAbbreviationDots(
+            new Intl.NumberFormat(locale || undefined, {
+                style: 'unit',
+                unit,
+                unitDisplay: 'short',
+            }).format(amount),
+        );
     }
 
     /**
@@ -1687,10 +1772,6 @@ class SugarTvCard extends LitElement {
         return 'current';
     }
 
-    _isStale(timestamp) {
-        return this._ageTier(timestamp) === 'stale';
-    }
-
     /**
      * The trend in words, for the screen reader.
      *
@@ -1778,44 +1859,59 @@ class SugarTvCard extends LitElement {
     }
 
     render() {
-        const { value, reading_time, trend, unit } = this._data;
-        const showPrediction = this.config.show_prediction !== false;
+        const { value, reading_time, unit } = this._data;
+        // A trend, a forecast and a time all describe a reading. Without one
+        // the arrow is left over, and the time is when the sensor dropped out.
+        const readable = this._isReadable(value);
+        const trend = (readable && this._data.trend?.toLowerCase()) || '';
         const trendSymbols = this._getTrendDescriptions(unit);
-        const trendInfo =
-            (trend && trendSymbols[trend.toLowerCase()]) ||
-            trendSymbols.unknown;
-        const trendIcon = trendInfo.icon;
-        const prediction = trendInfo.prediction || '';
+        const {
+            icon: trendIcon,
+            prediction: forecast,
+            short,
+        } = trendSymbols[trend] || trendSymbols.unknown;
+        const prediction =
+            (this.config.show_prediction !== false && forecast) || '';
         const localize = getLocalizer(this.config, this.hass);
         const insulin = this._insulinText();
         const formattedValue = this._formatValue(value);
-        const formattedTime = this._formatTime(reading_time);
+        const formattedTime = this._formatTime(readable ? reading_time : null);
         const delta = this._calculateDelta();
         // One element, placed by the view: inside the reading's line in the
         // classic view, on a line of its own above it in the compact one.
         const compact = this._view() === 'compact';
         const time = html`<div class="time">${formattedTime}</div>`;
 
-        const ariaLabel = [
+        const zone = this._activeZone();
+        const join = (parts) => parts.filter(Boolean).join(', ');
+        const reading = [
             formattedValue,
-            this._isReadable(value)
-                ? localize(
-                      unit === SugarTvCard.UNITS.MMOLL
-                          ? 'units.mmoll'
-                          : 'units.mgdl',
-                  )
-                : '',
+            readable &&
+                localize(
+                    unit === SugarTvCard.UNITS.MMOLL
+                        ? 'units.mmoll'
+                        : 'units.mgdl',
+                ),
+            // The colour, in words.
+            zone &&
+                localize(
+                    `editor.${zone.replace('zone-', '').replace('-', '_')}`,
+                ),
             this._trendLabel(trend, localize),
+        ];
+        const stale =
+            this._readingTier() === 'stale' && localize('common.stale');
+        // Drawn outside the button, whose children assistive technology ignores,
+        // and without the time, which would announce a new age every minute.
+        const announcement = join([...reading, stale]);
+        const ariaLabel = join([
+            ...reading,
             delta,
-            formattedTime !== localize('common.default_time')
-                ? formattedTime
-                : '',
-            this._isStale(reading_time) ? localize('common.stale') : '',
+            formattedTime !== localize('common.default_time') && formattedTime,
+            stale,
             insulin,
-            showPrediction ? prediction : '',
-        ]
-            .filter(Boolean)
-            .join(', ');
+            prediction,
+        ]);
 
         return html`
             <div
@@ -1826,9 +1922,6 @@ class SugarTvCard extends LitElement {
                 @keydown="${this._handleKeydown}"
                 aria-label="${ariaLabel}"
             >
-                <span class="sr-only" role="status" aria-live="polite"
-                    >${ariaLabel}</span
-                >
                 <div class="container">
                     ${
                         insulin
@@ -1858,19 +1951,34 @@ class SugarTvCard extends LitElement {
                         </div>
                     </div>
                     ${
-                        showPrediction && prediction
+                        prediction
                             ? html`
-                                  <div class="prediction">${prediction}</div>
+                                  <div class="prediction">
+                                      <span class="full"
+                                          >${SugarTvCard.keepRangesWhole(prediction)}</span
+                                      ><span class="short" dir="ltr"
+                                          >${short}</span
+                                      >
+                                  </div>
                               `
                             : ''
                     }
                 </div>
             </div>
+            <span class="sr-only" role="status">${announcement}</span>
         `;
     }
 
+    // A word joiner after the hyphen, so a forecast that wraps never breaks
+    // inside "30-45".
+    static keepRangesWhole(text) {
+        return text.replace(/(\d)-(?=\d)/g, '$1-\u2060');
+    }
+
+    // Masonry counts in 50px units; a 400 to 500px column makes the card about
+    // 140 to 175px tall.
     getCardSize() {
-        return 1;
+        return 3;
     }
 
     getGridOptions() {

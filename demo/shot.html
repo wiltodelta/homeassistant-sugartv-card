@@ -54,24 +54,18 @@
                 color: #212121;
                 font-weight: 500;
             }
-            /* Mimic how HA frames a card on a dashboard. */
+            /*
+             * What a Home Assistant theme sets; the card draws its own panel.
+             * The shadow is added so a white card stands out in the README.
+             */
             .ha-card {
-                background: #fff;
-                border-radius: 12px;
-                box-shadow:
-                    0 2px 2px rgba(0, 0, 0, 0.07),
-                    0 1px 5px rgba(0, 0, 0, 0.06);
-                overflow: hidden;
-                /*
-                 * The text colour belongs here, not on the card. A rule in this
-                 * document outranks the card's own :host() rules, so colouring
-                 * sugartv-card directly would defeat the zone colours and shoot
-                 * black text on the red urgent background.
-                 */
-                color: #212121;
+                --card-background-color: #fff;
+                --primary-text-color: #212121;
+                --ha-card-border-width: 0px;
+                --ha-card-box-shadow:
+                    0 2px 2px rgba(0, 0, 0, 0.07), 0 1px 5px rgba(0, 0, 0, 0.06);
             }
             sugartv-card {
-                display: block;
                 width: 100%;
                 height: 100%;
             }

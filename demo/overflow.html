@@ -12,10 +12,8 @@
             }
             /* Mimic a HA sections-view cell: full width, one grid row tall. */
             .ha-card {
-                background: white;
-                border-radius: 12px;
-                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-                overflow: hidden;
+                --card-background-color: white;
+                --ha-card-box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
                 margin-bottom: 24px;
                 /* Fixed, not percentage: the harness viewport can report 0
                    width, which would collapse the repro. */

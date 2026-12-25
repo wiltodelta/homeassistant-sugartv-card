@@ -7,9 +7,12 @@ a change to the card is re-shot rather than re-cropped:
 
 ```bash
 node demo/server.js &
-python3 demo/shots.py             # all six figures
+python3 demo/shots.py             # every figure
 python3 demo/shots.py age-tiers   # one, by name
 ```
+
+If installed Chrome exits with an error on a figure, set `CHROME` in the script to
+Playwright's `chrome-headless-shell` for the run.
 
 Re-shooting is not idempotent: any card without an explicit `age` is rendered at
 `now`, so its clock reads whatever time it was taken. Only re-shoot the figures a
@@ -58,6 +61,7 @@ would otherwise split the spec it belongs to.
 5. **The captions are load-bearing on the age tiers.** Those three cards differ
    only in opacity; without a caption a reader cannot tell which rung is which,
    or that the difference is the subject.
-6. **The stage colours `.ha-card`, never `sugartv-card`**: a rule in the outer
-   document outranks the card's own `:host()` rules, so colouring the element
+6. **The stage sets theme variables on `.ha-card`, and never styles
+   `sugartv-card`**: the card draws its own panel from them, and a rule in the
+   outer document outranks the card's `:host()` rules, so colouring the element
    directly shoots black text on the red urgent zone.

@@ -4,6 +4,10 @@
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <title>SugarTV Card demo</title>
+        <meta
+            name="description"
+            content="Try the SugarTV glucose card for Home Assistant on simulated readings."
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link
@@ -72,29 +76,39 @@
                 --pico-form-element-spacing-horizontal: 0.6rem;
                 --pico-spacing: 0.6rem;
             }
-            .controls fieldset {
+            .controls details {
                 min-width: 0;
                 container-type: inline-size;
                 margin: 0;
-                padding: 0 0.9rem 0.7rem;
+                padding: 0.7rem 0.9rem;
                 border: 1px solid var(--pico-muted-border-color);
                 border-radius: var(--pico-border-radius);
             }
-            .controls legend {
-                padding: 0 0.35rem;
+            .controls summary {
+                margin-bottom: 0.6rem;
                 font-size: 0.6875rem;
                 font-weight: 600;
                 text-transform: uppercase;
                 letter-spacing: 0.06em;
                 color: var(--pico-muted-color);
             }
+            .controls details:not([open]) > summary {
+                margin-bottom: 0;
+            }
             /* Checkbox rows: one line each, tight enough to scan as a list. */
-            .controls fieldset > label {
+            .controls details > label {
                 margin-bottom: 0.3rem;
                 line-height: 1.3;
             }
             .controls select {
                 margin-bottom: 0.55rem;
+            }
+            /* Not on phones: iOS zooms the page in on a field below 16px. */
+            @media (min-width: 641px) {
+                .controls :is(select, input[type='number']) {
+                    height: auto;
+                    font-size: inherit;
+                }
             }
             /*
              * Four boxes on one row rather than four stacked rows, which is
@@ -158,10 +172,19 @@
             }
             .demo-card {
                 min-width: 0;
-                background: var(--pico-card-background-color);
-                border-radius: var(--pico-border-radius);
-                padding: 1.25rem;
-                box-shadow: var(--pico-card-box-shadow);
+                margin: 0;
+            }
+            .demo-card figcaption {
+                margin-bottom: 0.4rem;
+                padding: 0;
+                font-size: 0.8125rem;
+                color: var(--pico-muted-color);
+            }
+            /* What a Home Assistant theme sets; the card draws its own panel. */
+            .demo-slot {
+                --card-background-color: var(--pico-card-background-color);
+                --divider-color: var(--pico-muted-border-color);
+                --primary-text-color: var(--pico-color);
             }
             sugartv-card {
                 display: block;
@@ -184,24 +207,23 @@
             .demo-grid.vertical {
                 grid-template-columns: repeat(
                     auto-fill,
-                    minmax(min(100%, 280px), 1fr)
+                    minmax(min(100%, 240px), 1fr)
                 );
             }
             .demo-grid.vertical sugartv-card {
-                width: min(100%, 240px);
+                width: 100%;
                 aspect-ratio: 2 / 3;
                 height: auto;
-                margin: 0 auto;
             }
             @media (max-width: 640px) {
                 body {
                     padding: 1rem;
                 }
+                .controls details > label:has(input) {
+                    padding-block: 0.25rem;
+                }
                 .demo-grid {
                     gap: 20px;
-                }
-                .demo-card {
-                    padding: 0.875rem;
                 }
                 .demo-grid.horizontal sugartv-card {
                     height: auto;
@@ -210,7 +232,7 @@
         </style>
     </head>
     <body>
-        <div class="container">
+        <main class="container">
             <header class="intro">
                 <h1>SugarTV Card</h1>
                 <p>
@@ -235,8 +257,8 @@
               reads the shape of the slot it is given.
             -->
             <div class="controls">
-                <fieldset>
-                    <legend>Card options</legend>
+                <details open>
+                    <summary>Card options</summary>
                     <label for="view-select">View</label>
                     <select id="view-select">
                         <option value="classic">Classic</option>
@@ -318,10 +340,10 @@
                         </div>
                         <button type="button" id="th-reset">Reset</button>
                     </div>
-                </fieldset>
+                </details>
 
-                <fieldset>
-                    <legend>The scenario</legend>
+                <details open>
+                    <summary>The scenario</summary>
                     <label for="unit-select">Sensor unit</label>
                     <select id="unit-select">
                         <option value="mg/dL">mg/dL</option>
@@ -343,15 +365,15 @@
                         <option value="horizontal">Wide</option>
                         <option value="vertical">Tall</option>
                     </select>
-                </fieldset>
+                </details>
 
-                <fieldset>
+                <details open>
                     <!--
                       What the card inherits rather than is told. "Auto" is how
                       Home Assistant ships the two formats, and means the
                       language decides.
                     -->
-                    <legend>Inherited from Home Assistant</legend>
+                    <summary>Inherited from Home Assistant</summary>
                     <!--
                       Filled from test/ha-languages.json so the demo offers
                       exactly the languages Home Assistant does, and cannot
@@ -376,11 +398,11 @@
                         <option value="quote_decimal">1'234.56</option>
                         <option value="none">No formatting</option>
                     </select>
-                </fieldset>
+                </details>
             </div>
 
             <div class="demo-grid horizontal" id="card-grid"></div>
-            <dialog id="more-info-dialog">
+            <dialog id="more-info-dialog" aria-labelledby="more-info-title">
                 <article>
                     <header>
                         <button
@@ -396,7 +418,7 @@
                     <p id="more-info-body"></p>
                 </article>
             </dialog>
-        </div>
+        </main>
 
         <script type="module" src="./hass-mock.js"></script>
         <script type="module" src="../dist/sugartv-card.js"></script>
@@ -510,11 +532,15 @@
                 return out;
             }
 
-            // A reading five minutes earlier, so scenarios show a real delta.
-            function previousOf(value, unit) {
+            // A reading five minutes earlier, so scenarios show a real delta,
+            // pointing the way the arrow does.
+            function previousOf(value, unit, trend) {
                 const n = parseFloat(value);
                 if (isNaN(n)) return value; // unavailable stays unavailable
-                return unit === 'mg/dL' ? n - 5 : (n - 0.3).toFixed(1);
+                const step = trend.startsWith('falling') ? -1 : 1;
+                return unit === 'mg/dL'
+                    ? n - 5 * step
+                    : (n - 0.3 * step).toFixed(1);
             }
 
             // Lovelace order: setConfig runs before hass is assigned. Keep it
@@ -601,92 +627,92 @@
                 const scenarios = [
                     {
                         id: 'rising_quickly',
-                        title: 'rising quickly',
+                        title: 'Rising quickly',
                         type: 'static',
                         trend: 'rising_quickly',
                     },
                     {
                         id: 'rising',
-                        title: 'rising',
+                        title: 'Rising',
                         type: 'static',
                         trend: 'rising',
                     },
                     {
                         id: 'rising_slightly',
-                        title: 'rising slightly (Delta: 0)',
+                        title: 'Rising slightly, no change',
                         type: 'delta',
                         trend: 'rising_slightly',
                         params: { val1: 120, val2: 120 },
                     },
                     {
                         id: 'steady',
-                        title: 'steady (Delta: +)',
+                        title: 'Steady',
                         type: 'delta',
                         trend: 'steady',
-                        params: { val1: 110, val2: 120 },
+                        params: { val1: 118, val2: 120 },
                     },
                     {
                         id: 'falling_slightly',
-                        title: 'falling slightly (Delta: -)',
+                        title: 'Falling slightly',
                         type: 'delta',
                         trend: 'falling_slightly',
                         params: { val1: 130, val2: 120 },
                     },
                     {
                         id: 'falling',
-                        title: 'falling',
+                        title: 'Falling',
                         type: 'static',
                         trend: 'falling',
                     },
                     {
                         id: 'falling_quickly',
-                        title: 'falling quickly',
+                        title: 'Falling quickly',
                         type: 'static',
                         trend: 'falling_quickly',
                     },
                     {
                         id: 'unknown',
-                        title: 'unknown',
+                        title: 'Unknown trend',
                         type: 'static',
                         trend: 'unknown',
                     },
                     {
                         id: 'unavailable-value',
-                        title: 'UNAVAILABLE: Value',
+                        title: 'Sensor unavailable',
                         type: 'static',
                         trend: 'steady',
                         valueOverride: 'unavailable',
                     },
                     {
                         id: 'unavailable-trend',
-                        title: 'UNAVAILABLE: Trend',
+                        title: 'Trend unavailable',
                         type: 'static',
                         trend: 'unavailable',
                     },
                     {
                         id: 'zone-urgent-low',
-                        title: 'ZONE: Urgent Low (40)',
+                        title: 'Urgent low',
                         type: 'static',
                         trend: 'falling_quickly',
                         valueOverride: 40,
                     },
                     {
                         id: 'zone-low',
-                        title: 'ZONE: Low (60)',
+                        title: 'Low',
                         type: 'static',
                         trend: 'falling',
                         valueOverride: 60,
                     },
                     {
                         id: 'zone-high',
-                        title: 'ZONE: High (200)',
+                        title: 'High',
                         type: 'static',
                         trend: 'rising',
                         valueOverride: 200,
                     },
                     {
                         id: 'zone-urgent-high',
-                        title: 'ZONE: Urgent High (300)',
+                        title: 'Urgent high',
                         type: 'static',
                         trend: 'rising_quickly',
                         valueOverride: 300,
@@ -695,9 +721,10 @@
 
                 scenarios.forEach((scenario, index) => {
                     const cardId = `card-${scenario.id}`;
-                    const cardWrapper = document.createElement('div');
+                    const cardWrapper = document.createElement('figure');
                     cardWrapper.className = 'demo-card';
-                    cardWrapper.innerHTML = `<sugartv-card id="${cardId}"></sugartv-card>`;
+                    cardWrapper.innerHTML = `<figcaption dir="ltr">${scenario.title}</figcaption>
+                        <div class="demo-slot" lang="${selectedLocale}"><sugartv-card id="${cardId}"></sugartv-card></div>`;
                     grid.appendChild(cardWrapper);
                     const cardElement = document.getElementById(cardId);
 
@@ -755,7 +782,11 @@
                          */
                         const minutesOld = ageMinutes || index % STAGGER_SPAN;
                         setupCardWithDelta(cardElement, config, {
-                            val1: previousOf(value, selectedUnit),
+                            val1: previousOf(
+                                value,
+                                selectedUnit,
+                                scenario.trend,
+                            ),
                             val2: value,
                             trend: scenario.trend,
                             unit: selectedUnit,
@@ -885,6 +916,15 @@
                         dialogBody.textContent = `In Home Assistant, activating this card opens the history graph dialog (hass-more-info) for ${entityId} (current state: ${reading}${unit ? ' ' + unit : ''}).`;
                         dialog.showModal();
                     });
+
+                // Three open groups fill a phone screen before the first card.
+                if (matchMedia('(max-width: 640px)').matches) {
+                    for (const group of document.querySelectorAll(
+                        '.controls details',
+                    )) {
+                        group.open = false;
+                    }
+                }
 
                 applyLayout();
                 fillThresholds(document.getElementById('unit-select').value);

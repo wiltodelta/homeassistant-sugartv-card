@@ -94,7 +94,8 @@ Or install it by hand:
 1. Add a new card to your dashboard
 2. Choose "Custom: SugarTV Card"
 3. Use the visual editor to configure:
-    - Select glucose value sensor
+    - Select glucose value sensor (a new card starts on the first one it
+      recognizes)
     - Pick a trend or a reading time sensor, only if the card does not find
       them by itself
     - Point at an active insulin sensor, optionally
@@ -157,7 +158,8 @@ The card takes both from Home Assistant, in this order.
 
 1. **Your Home Assistant profile**, if you have set Time format or Number format
    there. Those are explicit choices about clocks and digits, so they win. Both
-   ship set to "auto-detect from language", in which case they defer.
+   ship set to "auto-detect from language", in which case they defer. The clock
+   follows the profile's Time zone setting too.
 2. **The card's `locale`**, if you set one.
 3. **Your Home Assistant language**.
 
@@ -260,8 +262,11 @@ arrangements at three sizes.
 | Narrower than 5:3 | Column: the reading stacked over its trend |
 
 The type scales to fill either one, which is why there are no font sizes to
-set. 5:3 is not a taste call: it is the point where the column starts giving a
-larger reading than the row.
+set. The forecast and the insulin line stop shrinking at 11 px, or at the size
+of the time in a one-row card, as long as they fit on one line. In a slot too
+narrow for the forecast sentence the card writes it short, as
+"+30-45 mg/dL / 15 min". 5:3 is not a taste call: it is the point where the
+column starts giving a larger reading than the row.
 
 **To get the vertical layout**, give the card a slot taller than it is wide:
 
@@ -451,7 +456,12 @@ To disable color coding, set `color_thresholds: false` or use the toggle in the 
 
 ### Theme integration
 
-Colors can be customized via CSS custom properties in your HA theme:
+The card stands on the same panel as Home Assistant's own cards and follows the
+theme's variables for it: `ha-card-background`, `ha-card-border-width`,
+`ha-card-border-color`, `ha-card-border-radius`, `ha-card-box-shadow` and
+`ha-card-backdrop-filter`. The urgent zones replace its background.
+
+The zone colors have variables of their own:
 
 ```yaml
 # In your HA theme
@@ -463,7 +473,8 @@ sugartv-warning-text: 'light-dark(#7c2200, #ffa73b)'
 ## Troubleshooting
 
 **The reading shows N/A.** The card is pointed at an entity Home Assistant has
-no value for. Open Developer Tools, States and check the entity id exists and
+no value for, so it is dimmed like a stale one and shows no time, trend or
+forecast. Open Developer Tools, States and check the entity id exists and
 holds a number; ids differ between installs even for the same integration, which
 is why the table above matches the tail of an id rather than the whole thing.
 

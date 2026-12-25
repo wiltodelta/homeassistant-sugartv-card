@@ -148,7 +148,7 @@ describe('Reading timestamp resolution', () => {
 
             card._updateCurrentData(card._getCurrentState(ENTITY));
 
-            expect(card._isStale(card._data.reading_time)).toBe(false);
+            expect(card._ageTier(card._data.reading_time)).not.toBe('stale');
         });
     });
 
@@ -514,7 +514,7 @@ describe('Reading timestamp resolution', () => {
 
             const current = card._getCurrentState(value);
             expect(current.reading_time).toBe(measured);
-            expect(card._isStale(current.reading_time)).toBe(false);
+            expect(card._ageTier(current.reading_time)).not.toBe('stale');
         });
 
         it.each([
@@ -613,7 +613,7 @@ describe('Reading timestamp resolution', () => {
             );
 
             const resolved = card._getCurrentState(LIBRELINK).reading_time;
-            expect(card._isStale(resolved)).toBe(true);
+            expect(card._ageTier(resolved)).toBe('stale');
         });
 
         it('anchors the age to when the sibling last reported', () => {

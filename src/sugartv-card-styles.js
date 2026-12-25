@@ -66,6 +66,19 @@ export const cardStyles = css`
         width: 100%;
         container-type: size;
         aspect-ratio: 100 / var(--stack);
+        /*
+         * The panel every Home Assistant card stands on, with ha-card's own
+         * variables, so a theme styles this card with the rest. On the host
+         * rather than in an ha-card, since the zones colour the host.
+         */
+        box-sizing: border-box;
+        background: var(--ha-card-background, var(--card-background-color));
+        backdrop-filter: var(--ha-card-backdrop-filter, none);
+        box-shadow: var(--ha-card-box-shadow, none);
+        border: var(--ha-card-border-width, 1px) solid
+            var(--ha-card-border-color, var(--divider-color, transparent));
+        border-radius: var(--ha-card-border-radius, 12px);
+        color: var(--primary-text-color, inherit);
     }
 
     .wrapper {
@@ -124,6 +137,11 @@ export const cardStyles = css`
      */
     .line {
         display: flex;
+        /*
+         * The items' own width, not the container's: clamped, the line hides
+         * an overrun from _measureTimeFit and a long time is never shrunk.
+         */
+        width: max-content;
         flex-flow: row nowrap;
         align-items: center;
         justify-content: center;
@@ -303,23 +321,41 @@ export const cardStyles = css`
      * contrast left alone.
      */
     .prediction {
-        font-size: calc(2.7 * var(--u));
         margin-top: calc(var(--value-descent, 0) * var(--u));
-        max-width: 100%;
-        text-align: center;
     }
 
     /*
-     * Active insulin, above the reading. Above, not under the forecast,
-     * because it is status rather than projection: what is on board now,
-     * ahead of the number the way the time is, while everything derived from
-     * the trend (delta, forecast) stays below it. Same size as the forecast,
-     * and like it, no colour and no opacity of its own.
+     * Active insulin sits above the reading, not under the forecast, because
+     * it is status rather than projection: what is on board now, ahead of the
+     * number the way the time is, while everything derived from the trend
+     * (delta, forecast) stays below it. Same size as the forecast, and like
+     * it, no colour and no opacity of its own.
+     *
+     * 2.7u is 4px in a one-row card, so both notes hold 11px there, less
+     * where one line of it would not fit or would outgrow the time. --note-em
+     * is the measured width of the text in ems; the fallback covers the frame
+     * before it lands.
      */
+    .prediction,
     .insulin {
-        font-size: calc(2.7 * var(--u));
+        --note-fit: calc((100cqi - 10 * var(--u)) / var(--note-em, 40));
+        font-size: max(
+            2.7 * var(--u),
+            min(11px, 6 * var(--u), var(--note-fit))
+        );
+        line-height: 1.25;
         max-width: 100%;
         text-align: center;
+        text-wrap: balance;
+    }
+
+    .prediction .short,
+    .prediction.is-short .full {
+        display: none;
+    }
+
+    .prediction.is-short .short {
+        display: inline;
     }
 
     /*
@@ -395,9 +431,9 @@ export const cardStyles = css`
 
     :host(.zone-urgent-low),
     :host(.zone-urgent-high) {
-        background-color: var(--sugartv-urgent-bg, #941818);
+        background: var(--sugartv-urgent-bg, #941818);
+        border-color: transparent;
         color: var(--sugartv-urgent-text, #ffffff);
-        border-radius: var(--ha-card-border-radius, 12px);
     }
 
     :host(.zone-low),

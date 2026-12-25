@@ -288,6 +288,25 @@ describe('SugarTvCard', () => {
     // ── getConfigForm ───────────────────────────────────────────────
     // The editor offers things to pick, never a name to type.
     describe('getConfigForm', () => {
+        // The editor draws an unset switch as off, while both default to on.
+        it.each(['show_prediction', 'color_thresholds'])(
+            'shows %s as on until it is set',
+            (name) => {
+                expect(fields.find((f) => f.name === name).default).toBe(true);
+            },
+        );
+
+        it('states threshold defaults in both units, not as one placeholder', () => {
+            const { computeHelper } = SugarTvCard.getConfigForm();
+            expect(computeHelper({ name: 'urgent_low' })).toBe(
+                '54 mg/dL / 3.0 mmol/L',
+            );
+            expect(computeHelper({ name: 'view' })).toBeUndefined();
+            expect(fields.find((f) => f.name === 'low').default).toBe(
+                undefined,
+            );
+        });
+
         const fields = leafFields(SugarTvCard.getConfigForm().schema);
 
         it('only offers sensors to pick, switches, numbers and the view', () => {
@@ -1008,8 +1027,8 @@ describe('SugarTvCard', () => {
         });
     });
 
-    // ── _isStale ────────────────────────────────────────────────────
-    describe('_isStale', () => {
+    // ── staleness ────────────────────────────────────────────────────
+    describe('staleness', () => {
         let card;
         beforeEach(() => {
             card = createCard();
@@ -1017,30 +1036,30 @@ describe('SugarTvCard', () => {
 
         it('returns false for recent timestamp', () => {
             const recent = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-            expect(card._isStale(recent)).toBe(false);
+            expect(card._ageTier(recent)).not.toBe('stale');
         });
 
         it('returns true for timestamp older than 15 minutes', () => {
             const old = new Date(Date.now() - 20 * 60 * 1000).toISOString();
-            expect(card._isStale(old)).toBe(true);
+            expect(card._ageTier(old)).toBe('stale');
         });
 
         it('returns false for exactly 15 minutes (boundary)', () => {
             // Freeze time so the boundary timestamp matches Date.now() inside
-            // _isStale to the millisecond; otherwise sub-ms drift between
+            // _ageTier to the millisecond; otherwise sub-ms drift between
             // building `boundary` and the assertion makes this test flaky.
             vi.useFakeTimers();
             const now = Date.now();
             vi.setSystemTime(now);
             const boundary = new Date(now - 15 * 60 * 1000).toISOString();
-            expect(card._isStale(boundary)).toBe(false);
+            expect(card._ageTier(boundary)).not.toBe('stale');
             vi.useRealTimers();
         });
 
         it('returns true for null/unknown/unavailable (no data = stale)', () => {
-            expect(card._isStale(null)).toBe(true);
-            expect(card._isStale('unknown')).toBe(true);
-            expect(card._isStale('unavailable')).toBe(true);
+            expect(card._ageTier(null)).toBe('stale');
+            expect(card._ageTier('unknown')).toBe('stale');
+            expect(card._ageTier('unavailable')).toBe('stale');
         });
     });
 
@@ -1611,6 +1630,29 @@ describe('SugarTvCard', () => {
             expect(forecast).not.toContain('1.7');
         });
 
+        it('words the short forecast in the language, whatever the number format', () => {
+            const card = createCard(
+                {},
+                {
+                    language: 'ru',
+                    locale: { language: 'ru', number_format: 'comma_decimal' },
+                },
+            );
+            const { rising, falling_quickly } =
+                card._getTrendDescriptions('mmol/L');
+
+            expect(rising.short).toMatch(/^\+1\.7-2\.5 .+ \/ 15\sмин$/);
+            expect(falling_quickly.short).toMatch(/^< \u22122\.5 /);
+        });
+
+        it('writes the short forecast without an abbreviation stop', () => {
+            const card = createCard({}, { language: 'de' });
+
+            expect(card._getTrendDescriptions('mg/dL').rising.short).toMatch(
+                /^\+30-45 mg\/dL \/ 15\sMin$/,
+            );
+        });
+
         it('formats the clock and the number against the same locale', () => {
             const card = mmolCard({}, { language: 'de' });
 
@@ -1851,7 +1893,7 @@ describe('SugarTvCard', () => {
             expect(card._ageTier(at(4))).toBe('current');
             expect(card._ageTier(at(6))).toBe('aging');
             // Fading, but not yet stale: that is the whole point of a middle rung.
-            expect(card._isStale(at(6))).toBe(false);
+            expect(card._ageTier(at(6))).not.toBe('stale');
         });
 
         it('starts it sooner on a 1 minute sensor', () => {
@@ -1979,14 +2021,14 @@ describe('SugarTvCard', () => {
             ).toBe(SugarTvCard.STALE_FALLBACK_MS);
         });
 
-        it('drives _isStale, so a fast sensor dims sooner', () => {
+        it('drives staleness, so a fast sensor dims sooner', () => {
             const card = createCard();
             card._cadenceMs = 1 * MIN;
             const fiveMinutesAgo = new Date(Date.now() - 5 * MIN).toISOString();
 
             // The same timestamp is current under the 15 minute fallback.
-            expect(card._isStale(fiveMinutesAgo)).toBe(true);
-            expect(createCard()._isStale(fiveMinutesAgo)).toBe(false);
+            expect(card._ageTier(fiveMinutesAgo)).toBe('stale');
+            expect(createCard()._ageTier(fiveMinutesAgo)).not.toBe('stale');
         });
     });
 
@@ -2895,6 +2937,66 @@ describe('the screen-reader label', () => {
         expect(getLocalizer(card.config, card.hass)('units.mmoll')).toBe(
             'ммоль/л',
         );
+    });
+
+    const readingCard = (value, config = {}, age = 0) => {
+        const card = createCard(config);
+        card._data = {
+            ...card._getInitialDataState(),
+            value,
+            reading_time: new Date(Date.now() - age * 60000).toISOString(),
+            trend: 'rising',
+        };
+        return card;
+    };
+    const liveText = (markup) =>
+        markup.match(/role="status"[^>]*>([^<]*)</)[1].trim();
+
+    it('draws a dropped sensor as dead: dimmed, no arrow, forecast or time', () => {
+        const card = readingCard('unavailable');
+        card._syncHostClasses();
+        const markup = card.render();
+
+        expect(card.classList.contains('stale')).toBe(true);
+        expect(markup).toContain('--:--');
+        expect(markup).toContain('mdi:help-circle-outline');
+        expect(markup).not.toContain('Expected to rise');
+        expect(liveText(markup)).toBe('N/A, Stale');
+    });
+
+    it('names the zone in words, unless zones are off', () => {
+        expect(readingCard('40').render()).toMatch(
+            /aria-label="40, mg\/dL, Urgent low/,
+        );
+        expect(
+            readingCard('40', { color_thresholds: false }).render(),
+        ).not.toContain('Urgent low');
+    });
+
+    it('announces outside the button, and never the age', () => {
+        const markup = readingCard('120', { relative_time: true }, 3).render();
+
+        expect(markup).toContain('3 min ago');
+        expect(liveText(markup)).toBe('120, mg/dL, rising');
+        expect(markup.indexOf('role="status"')).toBeGreaterThan(
+            markup.indexOf('class="prediction"'),
+        );
+    });
+
+    it('never lets a wrapped forecast break inside its range', () => {
+        expect(SugarTvCard.keepRangesWhole('rise 1,7-2,5 mmol/L')).toBe(
+            'rise 1,7-\u20602,5 mmol/L',
+        );
+    });
+
+    it('reads the clock like Home Assistant: no leading zero, server zone', () => {
+        const card = readingCard('120');
+        card.hass = {
+            language: 'en',
+            config: { time_zone: 'Asia/Tokyo' },
+            locale: { language: 'en', time_format: '12', time_zone: 'server' },
+        };
+        expect(card._formatTime('2026-01-01T00:05:00Z')).toMatch(/^9:05\sAM$/);
     });
 
     it('exposes a focusable button wrapper, keyboard activation, and stale/time context in aria-label', () => {

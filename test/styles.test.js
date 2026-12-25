@@ -308,3 +308,48 @@ describe('the age fade in the stylesheet', () => {
         expect(iconBody).toMatch(/display\s*:\s*(inline-)?flex/);
     });
 });
+
+describe('what the measured fits rely on', () => {
+    const body = (selector) =>
+        parsedRules.find(
+            ([, sel, , atRule]) => sel === selector && atRule === null,
+        )[2];
+
+    // Clamped to the container, the line hides the overrun that
+    // _measureTimeFit exists to find, and a long time runs to the card's edge.
+    it('gives the line its own width, so an overrun can be measured', () => {
+        expect(body('.line')).toMatch(/width:\s*max-content/);
+    });
+
+    it('holds the notes at a readable size, never above the time', () => {
+        const notes = body('.prediction,\n    .insulin');
+        expect(notes).toMatch(
+            /font-size:\s*max\(\s*2\.7 \* var\(--u\),\s*min\(11px, 6 \* var\(--u\), var\(--note-fit\)\)\s*\)/,
+        );
+    });
+
+    it('draws one form of the forecast at a time', () => {
+        expect(
+            body('.prediction .short,\n    .prediction.is-short .full'),
+        ).toMatch(/display:\s*none/);
+        expect(body('.prediction.is-short .short')).toMatch(
+            /display:\s*inline/,
+        );
+    });
+
+    it('stands on the panel the theme gives every card', () => {
+        const host = body(':host');
+        for (const name of [
+            'background',
+            'backdrop-filter',
+            'box-shadow',
+            'border-width',
+            'border-color',
+            'border-radius',
+        ]) {
+            expect(host).toContain(`var(--ha-card-${name},`);
+        }
+        // Without it the border would push the card past its grid slot.
+        expect(host).toMatch(/box-sizing:\s*border-box/);
+    });
+});

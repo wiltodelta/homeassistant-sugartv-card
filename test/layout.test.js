@@ -42,6 +42,7 @@ vi.mock('lit', () => {
         static get styles() {
             return '';
         }
+        connectedCallback() {}
         requestUpdate() {}
     }
     return {
@@ -290,6 +291,41 @@ describe('the contract with Home Assistant', () => {
         expect(glucose_value).not.toContain('dexcom_');
     });
 
+    describe('starts a new card on a glucose sensor the install has', () => {
+        const sensor = (unit, device_class) => ({
+            attributes: { unit_of_measurement: unit, device_class },
+        });
+        const picked = (states) =>
+            SugarTvCard.getStubConfig({ states }).glucose_value;
+
+        it('prefers the glucose device class whatever the id', () => {
+            expect(
+                picked({
+                    'sensor.a_glucose_value': sensor('mg/dL'),
+                    'sensor.blood_sugar': sensor(
+                        'mmol/L',
+                        'blood_glucose_concentration',
+                    ),
+                }),
+            ).toBe('sensor.blood_sugar');
+        });
+
+        it('takes a known reading id by unit, never a delta sensor', () => {
+            expect(
+                picked({
+                    'sensor.ns_bg_delta': sensor('mg/dL'),
+                    'sensor.ns_bg_current': sensor('mg/dL'),
+                }),
+            ).toBe('sensor.ns_bg_current');
+        });
+
+        it('falls back to the placeholder when there is none', () => {
+            expect(picked({ 'sensor.power': sensor('W') })).toBe(
+                'sensor.jane_glucose_value',
+            );
+        });
+    });
+
     it('leaves thresholds out of the stub, whose unit is not yet knowable', () => {
         expect(SugarTvCard.getStubConfig()).not.toHaveProperty('thresholds');
     });
@@ -512,6 +548,89 @@ describe('fitting the reading time beside the reading', () => {
         };
         return { setProperty };
     }
+
+    // A sentence of 18.4em and a short form of 9em, both at 10px.
+    function noteCard({ unit, width }) {
+        const card = new SugarTvCard();
+        const setProperty = vi.fn();
+        const toggle = vi.fn();
+        const nodes = {
+            '.value': {},
+            '.container': { clientWidth: width },
+            '.prediction': {
+                children: [
+                    { textContent: ' Expected ' },
+                    { textContent: '+30' },
+                ],
+                textContent: ' Expected +30',
+                classList: { toggle },
+                style: { setProperty, getPropertyValue: () => '' },
+            },
+        };
+        card.renderRoot = { querySelector: (sel) => nodes[sel] ?? null };
+        card._valueUnitPx = () => unit;
+        globalThis.getComputedStyle = () => ({ fontSize: '10px' });
+        SugarTvCard._measuringContext = {
+            measureText: (text) => ({ width: text === 'Expected' ? 184 : 90 }),
+        };
+        card._measureNotes();
+        return { setProperty, toggle };
+    }
+
+    it('measures the forecast in ems and rounds up', () => {
+        const { setProperty, toggle } = noteCard({ unit: 1.6, width: 400 });
+
+        expect(toggle).toHaveBeenCalledExactlyOnceWith('is-short', false);
+        expect(setProperty).toHaveBeenCalledExactlyOnceWith(
+            '--note-em',
+            '18.5',
+        );
+    });
+
+    it('swaps to the short forecast when the sentence would be unreadable', () => {
+        const { setProperty, toggle } = noteCard({ unit: 1.6, width: 160 });
+
+        expect(toggle).toHaveBeenCalledExactlyOnceWith('is-short', true);
+        expect(setProperty).toHaveBeenCalledExactlyOnceWith('--note-em', '9.1');
+    });
+
+    it('keeps the sentence in a card whose own size already makes it readable', () => {
+        const { toggle } = noteCard({ unit: 4, width: 160 });
+
+        expect(toggle).toHaveBeenCalledExactlyOnceWith('is-short', false);
+    });
+
+    it('refits when the card is resized, until it is removed', () => {
+        const observed = [];
+        const disconnect = vi.fn();
+        let notify;
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(callback) {
+                    notify = callback;
+                }
+                observe(el) {
+                    observed.push(el);
+                }
+                disconnect() {
+                    disconnect();
+                }
+            },
+        );
+        vi.stubGlobal('document', { getElementById: () => ({}) });
+        const card = new SugarTvCard();
+        card._fit = vi.fn();
+
+        card.connectedCallback();
+        notify();
+        card.disconnectedCallback();
+        vi.unstubAllGlobals();
+
+        expect(observed).toEqual([card]);
+        expect(card._fit).toHaveBeenCalledOnce();
+        expect(disconnect).toHaveBeenCalledOnce();
+    });
 
     // The LAST write, not the first: the settling test measures twice and it is
     // the second answer that says whether the result is stable.

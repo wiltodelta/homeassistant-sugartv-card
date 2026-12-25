@@ -33,7 +33,7 @@ description: Home Assistant integration facts — entity-id resolution, setConfi
 - **Do not use `last_reported` for freshness:** it means "HA polled the API", not "the reading is recent".
 - **Measure cadence as the MEDIAN gap, never the average or the smallest, and resolve ties toward the tighter reading.** A cadence feeds every age tier at once.
 - **The age fade runs ONE WAY, toward staleness.** `_ageTier()` returns `current` / `aging` / `stale`; assert the ordering over a sweep of ages, never rung by rung.
-- **`_ageTier()` is the single source of the age tiers (`_isStale` delegates to it).** It asks staleness first, and the middle rung derives from the cadence, never from the capped stale window.
+- **`_ageTier()` is the single source of the age tiers, and `_readingTier()` applies it to the card (no readable value is stale).** It asks staleness first, and the middle rung derives from the cadence, never from the capped stale window.
 - **State the no-history fallback as a CADENCE, not as a window.** `DEFAULT_CADENCE_MS` divides by `STALE_INTERVALS` by name; pin the identity on the constants, not on either window.
 - **Whole-card dimming on staleness has no option and stays always-on; `dim_by_age` gates the middle rung only.** Never add one switch for all dimming, and keep the `dim_by_age` name.
 
