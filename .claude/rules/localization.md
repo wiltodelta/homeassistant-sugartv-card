@@ -15,7 +15,8 @@ description: Localization rules — hass.locale vs hass.language, Intl silent-fa
 ## Intl behaviour
 
 - **Intl never fails; it answers in English.** Compare each formatter's `resolvedOptions().locale` base tag with the requested one at runtime and degrade deliberately (this card shows the clock).
-- **Render an age with `Intl.NumberFormat` (`style: 'unit'`, `unitDisplay: 'short'`), never `Intl.RelativeTimeFormat`,** whose narrow style is signed and wider styles run long. Take `now` from `RelativeTimeFormat(numeric: 'auto').format(0, 'second')`.
+- **Render an age through `formatAgo()`: `Intl.RelativeTimeFormat` in the `short` style, never `narrow`,** which is signed in several languages ("-3 мин"). It widens to `long` when `short` is signed too, then falls back to the untensed `Intl.NumberFormat` count.
+- **Intl throws on a malformed tag (`en_GB`), so take every locale from `resolveLocale()`,** which drops one, never from `config.locale` directly.
 
 ## The HA language snapshot
 

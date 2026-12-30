@@ -3366,13 +3366,30 @@ function resolveLanguage(tag) {
     return languages[base] || languages.en;
 }
 
+// Intl throws on a malformed tag such as "en_GB", which would blank the card.
+function isLocaleTag(tag) {
+    try {
+        return Intl.getCanonicalLocales(tag).length > 0;
+    } catch (e) {
+        return false;
+    }
+}
+
+export function resolveLocale(config, hass) {
+    return (
+        (isLocaleTag(config?.locale) && config.locale) ||
+        hass?.locale?.language ||
+        hass?.language ||
+        undefined
+    );
+}
+
 /**
  * The language Home Assistant's own interface is running in.
  *
  * Two of the card's surfaces are reached without a hass, so both used to fall
  * through to English: getConfigForm is static, and window.customCards is filled
- * at module load, long before a hass exists. That left 14 of the card's 22
- * strings unreadable in any of the 64 languages they are translated into.
+ * at module load, long before a hass exists.
  *
  * The root element is the way in. `home-assistant` is a real custom element
  * holding the hass object, and the card picker reads a custom card's name and
@@ -3382,12 +3399,6 @@ function resolveLanguage(tag) {
  * Undefined is the honest answer when there is no frontend around it, which is
  * every test and the demo page; getLocalizer falls back to English from there.
  */
-export function resolveLocale(config, hass) {
-    return (
-        config?.locale || hass?.locale?.language || hass?.language || undefined
-    );
-}
-
 export function frontendLanguage() {
     if (typeof document === 'undefined') return undefined;
     const hass = document.querySelector('home-assistant')?.hass;

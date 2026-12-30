@@ -52,12 +52,6 @@ vi.mock('lit', () => {
                     acc + s + (values[i] !== undefined ? values[i] : ''),
                 '',
             ),
-        css: (strings, ...values) =>
-            strings.reduce(
-                (acc, s, i) =>
-                    acc + s + (values[i] !== undefined ? values[i] : ''),
-                '',
-            ),
     };
 });
 
@@ -281,6 +275,19 @@ describe('Reading timestamp resolution', () => {
             expect(card._getCurrentState(ENTITY).reading_time).toBe(
                 card.hass.states[ENTITY].last_updated,
             );
+        });
+
+        it('falls through to the built-in sources before last_updated', () => {
+            const measured = iso(30 * MINUTE);
+            const card = createCard(
+                { timestamp_attribute: 'nope' },
+                {
+                    attributes: { measurement_timestamp: measured },
+                    last_updated: iso(1 * MINUTE),
+                },
+            );
+
+            expect(card._getCurrentState(ENTITY).reading_time).toBe(measured);
         });
 
         it('accepts epoch seconds', () => {
@@ -657,6 +664,52 @@ describe('Reading timestamp resolution', () => {
     // Degraded states must not regress.
     // ────────────────────────────────────────────────────────────────
     describe('fallback chain', () => {
+        /*
+         * A timezone mix-up dates readings hours ahead, where a dead sensor
+         * would read as live. HA last heard from this one 90 minutes ago, so a
+         * claimed "20 minutes ago" is just as impossible as a future time.
+         */
+        it.each([-120, 20])(
+            'rejects a time later than HA heard it (%i minutes ago)',
+            (minutes) => {
+                const heard = iso(90 * MINUTE);
+                const wrong = iso(minutes * MINUTE);
+
+                const attribute = createCard(
+                    {},
+                    {
+                        attributes: { measurement_timestamp: wrong },
+                        last_updated: heard,
+                    },
+                );
+                expect(attribute._getCurrentState(ENTITY).reading_time).toBe(
+                    heard,
+                );
+
+                const sibling = createCard({}, { last_updated: heard });
+                sibling.hass.states['sensor.dexcom_glucose_reading_time'] = {
+                    state: wrong,
+                    last_updated: heard,
+                };
+                expect(sibling._getCurrentState(ENTITY).reading_time).toBe(
+                    heard,
+                );
+            },
+        );
+
+        it('tolerates a sensor clock a couple of minutes fast', () => {
+            const measured = iso(-2 * MINUTE);
+            const card = createCard(
+                {},
+                {
+                    attributes: { measurement_timestamp: measured },
+                    last_updated: iso(0),
+                },
+            );
+
+            expect(card._getCurrentState(ENTITY).reading_time).toBe(measured);
+        });
+
         it('falls back to last_changed when last_updated is absent', () => {
             const changed = iso(12 * MINUTE);
             const card = createCard({}, { last_changed: changed });

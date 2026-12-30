@@ -71,21 +71,21 @@ otherwise the clock falls back to `last_updated`.
 
 ### Prerequisites
 
-1. Home Assistant with HACS (Home Assistant Community Store) installed
+1. Home Assistant 2026.11 or newer, where HACS is built in as the Marketplace, or
+   an older version with HACS (Home Assistant Community Store) installed
 2. One of the CGM integrations in the table above, already set up and reporting
 
 ### Installing via HACS
 
 [![Open your Home Assistant instance and open SugarTV Card inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=wiltodelta&repository=homeassistant-sugartv-card)
 
-Or install it by hand:
+The button opens the card's page in either one. To find it yourself:
 
-1. Open HACS in Home Assistant
-2. Navigate to "Frontend" section
-3. Click the "+" button
-4. Search for "SugarTV Card"
-5. Click "Install"
-6. Restart Home Assistant
+1. Open **Settings** > **Marketplace**, or **HACS** in the sidebar before Home
+   Assistant 2026.11
+2. Search for "SugarTV Card" and open it
+3. Select **Install** (**Download** in HACS)
+4. Reload your browser
 
 ## Configuration
 
@@ -160,7 +160,8 @@ The card takes both from Home Assistant, in this order.
    there. Those are explicit choices about clocks and digits, so they win. Both
    ship set to "auto-detect from language", in which case they defer. The clock
    follows the profile's Time zone setting too.
-2. **The card's `locale`**, if you set one.
+2. **The card's `locale`**, if you set one. A malformed tag, such as `en_GB` with
+   an underscore, is ignored.
 3. **Your Home Assistant language**.
 
 The order matters for one common case. Home Assistant's language list has `en`
@@ -310,14 +311,16 @@ The card resolves it in this order:
 5. A sibling entity holding the time or age: `*_glucose_reading_time` (Dexcom),
    `*last_glucose_update` (Carelink, Tandem),
    `*_last_measurement_timestamp` (LibreLink, dodog),
-   `*_last_reading` (LibreLinkUp, Sugar Sense, Nightscout Extended),
+   `*_last_reading` (LibreLinkUp, Sugar Sense, aperetti's Nightscout Extended),
    `*_measurement_time` (Glucifer),
    `*_minutes_since_update` (LibreLink gillesvs, Medtrum EasyView) or
    `*_bg_stale_minutes` (Nightscout v3).
 6. The entity's `last_updated`, then `last_changed`.
 
-Both ISO date strings and epoch values (seconds or milliseconds) are accepted;
-anything unparseable falls back to the next step.
+Both ISO date strings and epoch values (seconds or milliseconds) are accepted.
+Anything unparseable falls back to the next step, and so does a time more than
+five minutes ahead of when Home Assistant received it: that is a timezone
+mix-up, and trusting it would keep a dead sensor looking live.
 
 **Accuracy depends on your integration**, because Home Assistant only advances
 `last_updated` when the state or one of its attributes actually changes. A poll
@@ -326,19 +329,19 @@ that re-reports an identical value with identical attributes leaves both
 `last_reported`, which it does not send to the frontend, so a card cannot see
 it. That is why the card prefers a time the integration itself reports.
 
-| Integration                                   | Reading time                                                                   |
-| --------------------------------------------- | ------------------------------------------------------------------------------ |
-| LibreView (PTST)                              | Exact, from `measurement_timestamp`                                            |
-| Gluroo                                        | Exact, from `measured_at`                                                      |
-| Nightscout                                    | Exact, from `date`                                                             |
-| Carelink, Tandem                              | Exact, from the `*last_glucose_update` entity                                  |
-| LibreLink (dodog)                             | Exact, from the `*_last_measurement_timestamp` entity                          |
-| LibreLinkUp, Sugar Sense, Nightscout Extended | Exact, from the `*_last_reading` entity                                        |
-| Glucifer                                      | Exact, from the `*_measurement_time` entity                                    |
-| Nightscout v3, Medtrum EasyView               | To the minute while the reading is recent, from the age entity (UTC-anchored)  |
-| LibreLink (gillesvs)                          | To the minute while the reading is recent, from `*_minutes_since_update`       |
-| Dexcom                                        | Exact from `*_glucose_reading_time` (HA 2026.11+); approximate before          |
-| Nocturne                                      | Approximate: it publishes no time at all, so a flat value can still look stale |
+| Integration                                              | Reading time                                                                   |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| LibreView (PTST)                                         | Exact, from `measurement_timestamp`                                            |
+| Gluroo                                                   | Exact, from `measured_at`                                                      |
+| Nightscout, Nightscout Extended (kleinig)                | Exact, from `date`                                                             |
+| Carelink, Tandem                                         | Exact, from the `*last_glucose_update` entity                                  |
+| LibreLink (dodog)                                        | Exact, from the `*_last_measurement_timestamp` entity                          |
+| LibreLinkUp, Sugar Sense, Nightscout Extended (aperetti) | Exact, from the `*_last_reading` entity                                        |
+| Glucifer                                                 | Exact, from the `*_measurement_time` entity                                    |
+| Nightscout v3, Medtrum EasyView                          | To the minute while the reading is recent, from the age entity (UTC-anchored)  |
+| LibreLink (gillesvs)                                     | To the minute while the reading is recent, from `*_minutes_since_update`       |
+| Dexcom                                                   | Exact from `*_glucose_reading_time` (HA 2026.11+); approximate before          |
+| Nocturne                                                 | Approximate: it publishes no time at all, so a flat value can still look stale |
 
 LibreLink (gillesvs) is the weak one. It reports an age rather than a time, and computes it
 by subtracting a device-local reading time from the Home Assistant server's

@@ -31,6 +31,9 @@ description: Home Assistant integration facts — entity-id resolution, setConfi
   the frontend. A flat glucose value on an integration that publishes no
   reading time (Dexcom before HA 2026.11) therefore has no readable freshness.
 - **Do not use `last_reported` for freshness:** it means "HA polled the API", not "the reading is recent".
+- **A reading time and a history entry are different clocks:** HA stores a reading some lag after the sensor measured it, so find the current reading's own entry, subtract that lag from every entry, and only then compare times.
+- **Check a published reading time against its entity's own `last_updated` (`readingTime()`), never against the wall clock,** which accepts a timezone error once it catches up.
+- **The redraw timer runs on every connected card, with no option gating it:** a lost connection stops `hass` updates, and the stale fade must still land.
 - **Measure cadence as the MEDIAN gap, never the average or the smallest, and resolve ties toward the tighter reading.** A cadence feeds every age tier at once.
 - **The age fade runs ONE WAY, toward staleness.** `_ageTier()` returns `current` / `aging` / `stale`; assert the ordering over a sweep of ages, never rung by rung.
 - **`_ageTier()` is the single source of the age tiers, and `_readingTier()` applies it to the card (no readable value is stale).** It asks staleness first, and the middle rung derives from the cadence, never from the capped stale window.

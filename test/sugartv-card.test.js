@@ -50,17 +50,12 @@ vi.mock('lit', () => {
         static get styles() {
             return '';
         }
+        connectedCallback() {}
         requestUpdate() {}
     }
     return {
         LitElement: FakeLitElement,
         html: (strings, ...values) =>
-            strings.reduce(
-                (acc, s, i) =>
-                    acc + s + (values[i] !== undefined ? values[i] : ''),
-                '',
-            ),
-        css: (strings, ...values) =>
             strings.reduce(
                 (acc, s, i) =>
                     acc + s + (values[i] !== undefined ? values[i] : ''),
@@ -1087,6 +1082,7 @@ describe('SugarTvCard', () => {
             const card = createCard({ relative_time: true, locale: 'en' });
 
             expect(card._formatTime(ago(20 * 1000))).toBe('now');
+            expect(card._formatTime(ago(59 * 1000))).toBe('now');
         });
 
         // A sensor clock running ahead of the browser dates a reading in the
@@ -1101,7 +1097,7 @@ describe('SugarTvCard', () => {
         it('switches to hours once minutes stop being readable', () => {
             const card = createCard({ relative_time: true, locale: 'en' });
 
-            expect(card._formatTime(ago(150 * MIN))).toBe('3 hr ago');
+            expect(card._formatTime(ago(150 * MIN))).toBe('2 hr ago');
         });
 
         /*
@@ -1516,62 +1512,39 @@ describe('SugarTvCard', () => {
     });
 
     describe('the age ticker', () => {
-        // Nothing about the card changes as a minute passes, so without a timer
-        // the age would sit frozen at whatever it read when the value arrived.
-        it('runs only when an age is on screen', () => {
-            vi.useFakeTimers();
-
-            const plain = createCard();
-            plain.isConnected = true;
-            plain._syncAgeTicker();
-            expect(plain._ageTicker).toBeFalsy();
-
-            const relative = createCard({ relative_time: true });
-            relative.isConnected = true;
-            relative._syncAgeTicker();
-            expect(relative._ageTicker).toBeTruthy();
-
-            relative.requestUpdate = vi.fn();
-            vi.advanceTimersByTime(60000);
-            expect(relative.requestUpdate).toHaveBeenCalled();
-
-            relative._stopAgeTicker();
-            vi.useRealTimers();
-        });
-
         /*
-         * A dimmed time needs the timer just as much as an age does, and it is
-         * the easier one to miss: its text never changes, only the tier it
-         * sits in, so a frozen card looks right rather than obviously stuck.
+         * No option involved: the stale fade is always on, and a card whose
+         * hass stops updating (a lost connection) has nothing else to redraw
+         * it. A dead sensor must not go on looking live.
          */
-        it('runs for a dimmed clock too, whose text never changes', () => {
+        it('redraws a connected card with default options, until disconnect', () => {
             vi.useFakeTimers();
+            vi.stubGlobal('document', {});
+            const card = createCard();
+            card.requestUpdate = vi.fn();
 
-            const card = createCard({ dim_by_age: true });
-            card.isConnected = true;
-            card._syncAgeTicker();
-
-            expect(card._ageTicker).toBeTruthy();
-
-            card._stopAgeTicker();
-            vi.useRealTimers();
-        });
-
-        it('stops on disconnect, so a removed card leaves no timer behind', () => {
-            vi.useFakeTimers();
-            const card = createCard({ relative_time: true });
-            card.isConnected = true;
-            card._syncAgeTicker();
+            card.connectedCallback();
+            vi.advanceTimersByTime(60000);
+            expect(card.requestUpdate).toHaveBeenCalledTimes(2);
 
             card.disconnectedCallback();
+            expect(vi.getTimerCount()).toBe(0);
 
-            expect(card._ageTicker).toBeFalsy();
+            vi.unstubAllGlobals();
             vi.useRealTimers();
         });
     });
 
     // ── one locale for the whole card ───────────────────────────────
     describe('locale resolution', () => {
+        // Intl throws on it, which would leave the card blank.
+        it('ignores a malformed locale and follows Home Assistant', () => {
+            const card = createCard({ locale: 'de_DE' }, { language: 'ru' });
+
+            expect(card._locale()).toBe('ru');
+            expect(() => card.render()).not.toThrow();
+        });
+
         const mmolCard = (config, hass) => {
             const card = createCard(config, hass);
             card._data = {
@@ -1580,7 +1553,7 @@ describe('SugarTvCard', () => {
                 value: '8.1',
                 previous_value: '7.6',
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     Date.now() - 300000,
                 ).toISOString(),
             };
@@ -2116,6 +2089,34 @@ describe('SugarTvCard', () => {
     // follow the unit at read time, or every in-range mmol reading is compared
     // against mg/dL numbers and paints the card as urgent low.
     describe('_getGlucoseZone default thresholds follow the unit', () => {
+        // `urgent_high:` with nothing after it is null, and 120 > null is true.
+        it.each([null, undefined])(
+            'uses the default for a threshold left blank (%s)',
+            (blank) => {
+                const card = createCard({
+                    thresholds: { urgent_low: 60, urgent_high: blank },
+                });
+
+                expect(card._getGlucoseZone('120')).toBe('');
+                expect(card._getGlucoseZone('251')).toBe('zone-urgent-high');
+                expect(card._getGlucoseZone('58')).toBe('zone-urgent-low');
+            },
+        );
+
+        it("drops another unit's defaults even with one left blank", () => {
+            const card = createCard({
+                thresholds: {
+                    urgent_low: 54,
+                    low: 70,
+                    high: 180,
+                    urgent_high: null,
+                },
+            });
+            card._data.unit = 'mmol/L';
+
+            expect(card._getGlucoseZone('8.1')).toBe('');
+        });
+
         const ENTITY = 'sensor.jane_glucose_value';
         const mmolHass = {
             language: 'en',
@@ -2193,7 +2194,7 @@ describe('SugarTvCard', () => {
                 value: '130',
                 previous_value: '120',
                 reading_time: now,
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBe('+10');
@@ -2209,7 +2210,7 @@ describe('SugarTvCard', () => {
                 value: '100',
                 previous_value: '120',
                 reading_time: now,
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBe('−20');
@@ -2225,7 +2226,7 @@ describe('SugarTvCard', () => {
                 value: '6.5',
                 previous_value: '5.8',
                 reading_time: now,
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mmol/L',
             };
             const delta = card._calculateDelta();
@@ -2239,7 +2240,7 @@ describe('SugarTvCard', () => {
                 value: '120',
                 previous_value: '110',
                 reading_time: now,
-                previous_ingest_time: now,
+                previous_reading_time: now,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBeNull();
@@ -2253,7 +2254,7 @@ describe('SugarTvCard', () => {
                 value: '120',
                 previous_value: '110',
                 reading_time: now,
-                previous_ingest_time: longAgo,
+                previous_reading_time: longAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBeNull();
@@ -2265,7 +2266,7 @@ describe('SugarTvCard', () => {
                 value: 'unknown',
                 previous_value: '110',
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     Date.now() - 5 * 60 * 1000,
                 ).toISOString(),
                 unit: 'mg/dL',
@@ -2284,7 +2285,7 @@ describe('SugarTvCard', () => {
                 value: '120',
                 previous_value: '120',
                 reading_time: now,
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBe('0');
@@ -2300,7 +2301,7 @@ describe('SugarTvCard', () => {
                 value: '6.5',
                 previous_value: '6.5',
                 reading_time: now,
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mmol/L',
             };
             expect(card._calculateDelta()).toMatch(/^0[.,]0$/);
@@ -2317,7 +2318,7 @@ describe('SugarTvCard', () => {
                 value: '120.4',
                 previous_value: '120',
                 reading_time: now,
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBe('+0');
@@ -2333,7 +2334,7 @@ describe('SugarTvCard', () => {
                 value: '120',
                 previous_value: '120.4',
                 reading_time: now,
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBe('−0');
@@ -2349,7 +2350,7 @@ describe('SugarTvCard', () => {
                 value: '6,5',
                 previous_value: '5,8',
                 reading_time: now,
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mmol/L',
             };
             const delta = card._calculateDelta();
@@ -2576,6 +2577,56 @@ describe('SugarTvCard', () => {
 
     // ── setConfig ───────────────────────────────────────────────────
     describe('setConfig', () => {
+        describe('pointed at another sensor', () => {
+            const configured = (id) => {
+                const card = new SugarTvCard();
+                card.setConfig({ glucose_value: id });
+                card._data.previous_value = '140';
+                card._cadenceMs = 60000;
+                card._lastHistoryFetch = Date.now();
+                return card;
+            };
+
+            it('forgets what it knew about the old one', () => {
+                const card = configured('sensor.a');
+                card.setConfig({ glucose_value: 'sensor.b' });
+
+                expect(card._data.previous_value).toBeNull();
+                expect(card._cadenceMs).toBeNull();
+                expect(card._lastHistoryFetch).toBe(0);
+            });
+
+            it('keeps it when only another option changed', () => {
+                const card = configured('sensor.a');
+                card.setConfig({ glucose_value: 'sensor.a', view: 'compact' });
+
+                expect(card._data.previous_value).toBe('140');
+                expect(card._cadenceMs).toBe(60000);
+            });
+
+            it('drops a history answer that arrives for the old one', async () => {
+                const card = new SugarTvCard();
+                card.setConfig({ glucose_value: 'sensor.a' });
+                const sec = Date.now() / 1000;
+                let answer;
+                card.hass = {
+                    callWS: () => new Promise((resolve) => (answer = resolve)),
+                };
+                const fetching = card._fetchPreviousFromHistory();
+                card.setConfig({ glucose_value: 'sensor.b' });
+                card._data.reading_time = new Date().toISOString();
+                answer({
+                    'sensor.a': [
+                        { s: '140', lu: sec - 300 },
+                        { s: '145', lu: sec },
+                    ],
+                });
+                await fetching;
+
+                expect(card._data.previous_value).toBeNull();
+            });
+        });
+
         it('throws when glucose_value is missing', () => {
             const card = new SugarTvCard();
             expect(() => card.setConfig({})).toThrow('glucose_value');

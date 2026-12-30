@@ -52,12 +52,6 @@ vi.mock('lit', () => {
                     acc + s + (values[i] !== undefined ? values[i] : ''),
                 '',
             ),
-        css: (strings, ...values) =>
-            strings.reduce(
-                (acc, s, i) =>
-                    acc + s + (values[i] !== undefined ? values[i] : ''),
-                '',
-            ),
     };
 });
 
@@ -131,10 +125,10 @@ describe('Missing data scenarios', () => {
         it('_validateEntities resets previous_value to null on missing entity', () => {
             const card = createCard({}, { states: {} });
             card._data.previous_value = '120';
-            card._data.previous_ingest_time = new Date().toISOString();
+            card._data.previous_reading_time = new Date().toISOString();
             card._validateEntities('sensor.dexcom_glucose_value');
             expect(card._data.previous_value).toBeNull();
-            expect(card._data.previous_ingest_time).toBeNull();
+            expect(card._data.previous_reading_time).toBeNull();
         });
 
         it('_validateEntities returns true when entity exists', () => {
@@ -205,7 +199,7 @@ describe('Missing data scenarios', () => {
                 value: 'unknown',
                 previous_value: '110',
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBeNull();
@@ -220,7 +214,7 @@ describe('Missing data scenarios', () => {
                 value: '120',
                 previous_value: 'unknown',
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBeNull();
@@ -269,7 +263,7 @@ describe('Missing data scenarios', () => {
                 value: 'unavailable',
                 previous_value: '110',
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBeNull();
@@ -284,7 +278,7 @@ describe('Missing data scenarios', () => {
                 value: '120',
                 previous_value: 'unavailable',
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: fiveMinAgo,
+                previous_reading_time: fiveMinAgo,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBeNull();
@@ -328,7 +322,7 @@ describe('Missing data scenarios', () => {
                 value: null,
                 previous_value: '110',
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     Date.now() - 5 * 60 * 1000,
                 ).toISOString(),
                 unit: 'mg/dL',
@@ -342,7 +336,7 @@ describe('Missing data scenarios', () => {
                 value: '120',
                 previous_value: null,
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     Date.now() - 5 * 60 * 1000,
                 ).toISOString(),
                 unit: 'mg/dL',
@@ -356,7 +350,7 @@ describe('Missing data scenarios', () => {
                 value: null,
                 previous_value: null,
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     Date.now() - 5 * 60 * 1000,
                 ).toISOString(),
                 unit: 'mg/dL',
@@ -416,7 +410,7 @@ describe('Missing data scenarios', () => {
                 value: '120',
                 previous_value: '110',
                 reading_time: now,
-                previous_ingest_time: now,
+                previous_reading_time: now,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBeNull();
@@ -428,25 +422,25 @@ describe('Missing data scenarios', () => {
                 value: '120',
                 previous_value: '110',
                 reading_time: null,
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     Date.now() - 5 * 60 * 1000,
                 ).toISOString(),
                 unit: 'mg/dL',
             };
-            // last_changed === null, same as previous_ingest_time? No.
+            // last_changed === null, same as previous_reading_time? No.
             // But _isValidValue checks are done first, nulls pass differently
             // The real check: null !== string, so it proceeds to time diff calculation
             // new Date(null) = epoch, which will make timeDiff very large => null
             expect(card._calculateDelta()).toBeNull();
         });
 
-        it('_calculateDelta returns null when previous_ingest_time is null', () => {
+        it('_calculateDelta returns null when previous_reading_time is null', () => {
             card._data = {
                 ...card._data,
                 value: '120',
                 previous_value: '110',
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: null,
+                previous_reading_time: null,
                 unit: 'mg/dL',
             };
             expect(card._calculateDelta()).toBeNull();
@@ -838,6 +832,107 @@ describe('Missing data scenarios', () => {
             expect(card._data.previous_value).toBe('115');
         });
 
+        /*
+         * The reading was measured a minute ago and is worth 105. History is
+         * stamped when Home Assistant stored each reading, `lag` minutes after
+         * it was measured, so the current reading's own entry must not pass for
+         * the previous one, nor the lag push the choice a reading too far back.
+         */
+        it.each([
+            [
+                'a 5 minute sensor',
+                0.5,
+                [
+                    ['95', 11],
+                    ['100', 6],
+                    ['105', 1],
+                ],
+                '+5',
+            ],
+            [
+                'a 3 minute lag',
+                3,
+                [
+                    ['95', 11],
+                    ['100', 6],
+                    ['105', 1],
+                ],
+                '+5',
+            ],
+            [
+                'a 4.5 minute lag',
+                4.5,
+                [
+                    ['95', 11],
+                    ['100', 6],
+                    ['105', 1],
+                ],
+                '+5',
+            ],
+            [
+                'a flat stretch',
+                0.5,
+                [
+                    ['100', 21],
+                    ['105', 1],
+                ],
+                null,
+            ],
+            [
+                'a 15 minute sensor',
+                0.5,
+                [
+                    ['100', 16],
+                    ['105', 1],
+                ],
+                null,
+            ],
+            [
+                'a value measured again',
+                0.5,
+                [
+                    ['100', 11],
+                    ['105', 6],
+                ],
+                '0',
+            ],
+            [
+                'an outage',
+                0.5,
+                [
+                    ['100', 6],
+                    ['105', 1],
+                    ['unavailable', 0.8],
+                    ['105', 0.6],
+                ],
+                '+5',
+            ],
+        ])(
+            'compares with the reading before, after %s',
+            async (_name, lag, history, delta) => {
+                const now = Date.now();
+                const at = (minutes) => now - minutes * 60000;
+                const card = createCard(
+                    {},
+                    {
+                        callWS: vi.fn().mockResolvedValue({
+                            'sensor.dexcom_glucose_value': history.map(
+                                ([s, measured]) => ({
+                                    s,
+                                    lu: at(measured - lag) / 1000,
+                                }),
+                            ),
+                        }),
+                    },
+                );
+                card._data.value = '105';
+                card._data.reading_time = new Date(at(1)).toISOString();
+                await card._fetchPreviousFromHistory();
+
+                expect(card._calculateDelta()).toBe(delta);
+            },
+        );
+
         it('_fetchPreviousFromHistory entity missing from history response', async () => {
             const card = createCard(
                 {},
@@ -964,7 +1059,7 @@ describe('Missing data scenarios', () => {
                 value: '130',
                 previous_value: '120',
                 reading_time: new Date().toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     Date.now() - 10 * 60 * 1000,
                 ).toISOString(),
                 unit: 'mg/dL',
@@ -979,7 +1074,7 @@ describe('Missing data scenarios', () => {
                 value: '130',
                 previous_value: '120',
                 reading_time: new Date(now).toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     now - 9 * 60 * 1000 + 1, // just under 9 minutes
                 ).toISOString(),
                 unit: 'mg/dL',
@@ -994,7 +1089,7 @@ describe('Missing data scenarios', () => {
                 value: '130',
                 previous_value: '120',
                 reading_time: new Date(now).toISOString(),
-                previous_ingest_time: new Date(now - 540000).toISOString(),
+                previous_reading_time: new Date(now - 540000).toISOString(),
                 unit: 'mg/dL',
             };
             // >= 540000 means null
@@ -1008,7 +1103,7 @@ describe('Missing data scenarios', () => {
                 value: '130',
                 previous_value: '120',
                 reading_time: new Date(now).toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     now - 5 * 60 * 1000,
                 ).toISOString(),
                 unit: 'mg/dL',
@@ -1023,7 +1118,7 @@ describe('Missing data scenarios', () => {
                 value: '120',
                 previous_value: '120',
                 reading_time: now,
-                previous_ingest_time: now,
+                previous_reading_time: now,
                 unit: 'mg/dL',
             };
             // same timestamps → null regardless of values
@@ -1037,7 +1132,7 @@ describe('Missing data scenarios', () => {
                 value: 'not_a_number',
                 previous_value: '120',
                 reading_time: new Date(now).toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     now - 5 * 60 * 1000,
                 ).toISOString(),
                 unit: 'mg/dL',
@@ -1059,8 +1154,7 @@ describe('Missing data scenarios', () => {
             expect(initial.reading_time).toBeNull();
             expect(initial.trend).toBeNull();
             expect(initial.previous_value).toBeNull();
-            expect(initial.previous_ingest_time).toBeNull();
-            expect(initial.previous_trend).toBeNull();
+            expect(initial.previous_reading_time).toBeNull();
             expect(initial.unit).toBe('mg/dL');
         });
 
@@ -1116,7 +1210,7 @@ describe('Missing data scenarios', () => {
                 ...card._data,
                 value: 'unavailable',
                 previous_value: '120',
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     Date.now() - 5 * 60 * 1000,
                 ).toISOString(),
                 reading_time: new Date().toISOString(),
@@ -1172,7 +1266,7 @@ describe('Missing data scenarios', () => {
                 value: 'abc',
                 previous_value: 'def',
                 reading_time: new Date(now).toISOString(),
-                previous_ingest_time: new Date(
+                previous_reading_time: new Date(
                     now - 5 * 60 * 1000,
                 ).toISOString(),
                 unit: 'mg/dL',
@@ -1269,8 +1363,7 @@ describe('Missing data scenarios', () => {
                 trend: null,
                 unit: null,
                 previous_value: null,
-                previous_ingest_time: null,
-                previous_trend: null,
+                previous_reading_time: null,
             };
             expect(() => card.render()).not.toThrow();
         });

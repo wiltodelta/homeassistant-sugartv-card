@@ -53,12 +53,6 @@ vi.mock('lit', () => {
                     acc + s + (values[i] !== undefined ? values[i] : ''),
                 '',
             ),
-        css: (strings, ...values) =>
-            strings.reduce(
-                (acc, s, i) =>
-                    acc + s + (values[i] !== undefined ? values[i] : ''),
-                '',
-            ),
     };
 });
 

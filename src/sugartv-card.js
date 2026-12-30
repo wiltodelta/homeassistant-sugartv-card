@@ -1,4 +1,4 @@
-import { LitElement, html, css } from 'lit';
+import { LitElement, html } from 'lit';
 
 import { cardStyles } from './sugartv-card-styles.js';
 import { frontendLanguage, getLocalizer, resolveLocale } from './localize.js';
@@ -42,14 +42,17 @@ class SugarTvCard extends LitElement {
      */
     static thresholdsForUnit(thresholds, unit) {
         if (!thresholds) return {};
-        const isDefaultsOf = (candidate) =>
-            Object.entries(SugarTvCard.DEFAULT_THRESHOLDS[candidate]).every(
-                ([key, value]) => Number(thresholds[key]) === value,
-            );
-        const foreign = Object.keys(SugarTvCard.DEFAULT_THRESHOLDS).some(
-            (candidate) => candidate !== unit && isDefaultsOf(candidate),
+        // A key left blank in YAML arrives as null, which compares as 0 and
+        // would paint every reading urgent. Blank means this unit's default.
+        const set = Object.entries(thresholds).filter(
+            ([, value]) => value != null,
         );
-        return foreign ? {} : thresholds;
+        const foreign = Object.entries(SugarTvCard.DEFAULT_THRESHOLDS).some(
+            ([candidate, defaults]) =>
+                candidate !== unit &&
+                set.every(([key, value]) => Number(value) === defaults[key]),
+        );
+        return foreign ? {} : Object.fromEntries(set);
     }
 
     // Must match the stylesheet: .value is sized at 20u and .container is
@@ -134,6 +137,24 @@ class SugarTvCard extends LitElement {
     // of one reading rather than a cadence. Without this floor a single
     // duplicate would collapse the threshold and flag every reading stale.
     static MIN_CADENCE_MS = 60 * 1000;
+
+    // How far past Home Assistant's own clock a reading time may run. Device
+    // clocks drift by a minute or two; a timezone mix-up is at least fifteen.
+    static MAX_CLOCK_LEAD_MS = 5 * 60 * 1000;
+
+    /*
+     * A reading time published by `stateObj`, or null when it cannot be right.
+     *
+     * No reading is measured after Home Assistant received it, so a time well
+     * past the entity's own last_updated is wrong, and trusting it would keep a
+     * dead sensor looking live for hours. Compared with last_updated rather
+     * than the wall clock, which would accept the same time once it caught up.
+     */
+    static readingTime(raw, stateObj) {
+        const parsed = SugarTvCard.parseTimestamp(raw);
+        const lead = new Date(parsed) - new Date(stateObj?.last_updated);
+        return parsed && lead > SugarTvCard.MAX_CLOCK_LEAD_MS ? null : parsed;
+    }
 
     static parseTimestamp(raw) {
         if (raw === null || raw === undefined) return null;
@@ -349,17 +370,8 @@ class SugarTvCard extends LitElement {
 
     connectedCallback() {
         super.connectedCallback();
-        const fontId = 'sugartv-card-font';
-        if (!document.getElementById(fontId)) {
-            const link = document.createElement('link');
-            link.id = fontId;
-            link.rel = 'stylesheet';
-            link.href =
-                'https://fonts.googleapis.com/css2?family=Roboto:wght@400&display=swap';
-            document.head.appendChild(link);
-        }
         // Every fitted size is measured in the font on screen, which is the
-        // fallback until Roboto arrives.
+        // fallback until the theme's own font (Roboto by default) arrives.
         this._fonts = document.fonts;
         this._fonts?.addEventListener('loadingdone', this._onFontsLoaded);
         // Resizing the slot renders nothing, but moves what fits in it.
@@ -367,60 +379,32 @@ class SugarTvCard extends LitElement {
             this._resizes = new ResizeObserver(() => this._fit());
             this._resizes.observe(this);
         }
-        this._syncAgeTicker();
+        // Nothing about the card changes when a minute passes, yet its age and
+        // its fade both do. hass cannot be relied on to redraw it: a lost
+        // connection stops the updates, and that is when the reading has to go
+        // stale. Half the displayed granularity, so an age is never more than
+        // thirty seconds behind.
+        this._ageTicker = setInterval(() => this.requestUpdate(), 30000);
     }
 
     disconnectedCallback() {
         super.disconnectedCallback?.();
         this._resizes?.disconnect();
         this._fonts?.removeEventListener('loadingdone', this._onFontsLoaded);
-        this._stopAgeTicker();
-    }
-
-    /**
-     * An age has to be redrawn as it grows, since nothing about the card
-     * changes when a minute passes. So does a time that brightens with age,
-     * even though its text never changes: the tier it sits in does. A plain
-     * clock needs neither, so the timer only runs for the two that do.
-     *
-     * Called from both connectedCallback and setConfig because their order is
-     * not fixed: Lovelace configures a card before attaching it, the editor
-     * reconfigures one already attached.
-     */
-    _syncAgeTicker() {
-        const wanted = Boolean(
-            (this.config?.relative_time || this.config?.dim_by_age) &&
-            this.isConnected,
-        );
-        if (wanted === Boolean(this._ageTicker)) return;
-
-        if (!wanted) {
-            this._stopAgeTicker();
-            return;
-        }
-        // Half the displayed granularity, so the number is never more than
-        // thirty seconds behind the truth.
-        this._ageTicker = setInterval(() => this.requestUpdate(), 30000);
-    }
-
-    _stopAgeTicker() {
-        if (!this._ageTicker) return;
         clearInterval(this._ageTicker);
-        this._ageTicker = null;
     }
 
     _getInitialDataState() {
         return {
             value: null,
             // Resolved reading time (attribute, sibling, or HA fallback), not
-            // HA's own last_changed. previous_ingest_time is a different clock:
-            // it comes from history, which carries HA's ingest time only.
+            // HA's own last_changed. previous_reading_time is on the same clock,
+            // estimated from history (see _fetchPreviousFromHistory).
             reading_time: null,
             trend: null,
             unit: SugarTvCard.UNITS.MGDL,
             previous_value: null,
-            previous_ingest_time: null,
-            previous_trend: null,
+            previous_reading_time: null,
             // Active insulin, when an entity is configured: { value, unit } or
             // null. There is nothing to auto-detect from -- the glucose
             // integrations publish no insulin, so a missing config means the
@@ -466,10 +450,7 @@ class SugarTvCard extends LitElement {
 
         // 'system' asks the browser rather than the chosen language; anything
         // else, including a missing setting, follows the language.
-        const probeLocale =
-            format === 'system'
-                ? undefined
-                : this.config?.locale || this._locale();
+        const probeLocale = format === 'system' ? undefined : this._locale();
         try {
             return new Date('January 1, 2023 22:00:00')
                 .toLocaleString(probeLocale)
@@ -584,15 +565,6 @@ class SugarTvCard extends LitElement {
     }
 
     setConfig(config) {
-        if (!SugarTvCard._versionLogged) {
-            console.info(
-                '%c SUGARTV-CARD %c ' + VERSION,
-                'color: white; background: red; font-weight: 700;',
-                'color: red; background: white; font-weight: 700;',
-            );
-            SugarTvCard._versionLogged = true;
-        }
-
         if (!config.glucose_value) {
             throw new Error(
                 'You need to define glucose_value in your configuration.',
@@ -619,12 +591,15 @@ class SugarTvCard extends LitElement {
             };
         }
 
+        // Another sensor's previous reading, cadence and fetch throttle say
+        // nothing about this one.
+        if (config.glucose_value !== this.config?.glucose_value) {
+            this._data = this._getInitialDataState();
+            this._lastHistoryFetch = 0;
+            // Null until history has been read; _staleThresholdMs falls back.
+            this._cadenceMs = null;
+        }
         this.config = config;
-        this._data = this._data || this._getInitialDataState();
-        this._lastHistoryFetch = this._lastHistoryFetch || 0;
-        // Null until history has been read; _staleThresholdMs falls back.
-        this._cadenceMs = this._cadenceMs || null;
-        this._syncAgeTicker();
     }
 
     willUpdate(changedProperties) {
@@ -1170,26 +1145,24 @@ class SugarTvCard extends LitElement {
         const fallback =
             glucoseState.last_updated || glucoseState.last_changed || null;
 
-        const picked = SugarTvCard.parseTimestamp(
-            this.hass?.states?.[this.config?.glucose_time]?.state,
-        );
+        const pickedState = this.hass?.states?.[this.config?.glucose_time];
+        const picked = SugarTvCard.readingTime(pickedState?.state, pickedState);
         if (picked) return picked;
 
         const attributes = glucoseState.attributes || {};
-        const configured = this.config?.timestamp_attribute;
-        if (configured) {
-            return (
-                SugarTvCard.parseTimestamp(attributes[configured]) || fallback
+        for (const name of [
+            this.config?.timestamp_attribute,
+            ...SugarTvCard.TIMESTAMP_ATTRIBUTES,
+        ]) {
+            const parsed = SugarTvCard.readingTime(
+                attributes[name],
+                glucoseState,
             );
-        }
-
-        for (const name of SugarTvCard.TIMESTAMP_ATTRIBUTES) {
-            const parsed = SugarTvCard.parseTimestamp(attributes[name]);
             if (parsed) return parsed;
         }
 
         return (
-            this._nightscoutDate(attributes) ||
+            this._nightscoutDate(glucoseState) ||
             this._timestampFromSibling(glucose_value) ||
             fallback
         );
@@ -1204,14 +1177,15 @@ class SugarTvCard extends LitElement {
     // install (Nightscout computes it client-side and never sends it) and
     // `direction` is null when no trend is known. A truthiness check would
     // reject exactly the readings this exists to date.
-    _nightscoutDate(attributes) {
+    _nightscoutDate(glucoseState) {
+        const attributes = glucoseState.attributes || {};
         const looksLikeNightscout =
             attributes.device_class === SugarTvCard.GLUCOSE_DEVICE_CLASS &&
             'date' in attributes &&
             'direction' in attributes &&
             'delta' in attributes;
         return looksLikeNightscout
-            ? SugarTvCard.parseTimestamp(attributes.date)
+            ? SugarTvCard.readingTime(attributes.date, glucoseState)
             : null;
     }
 
@@ -1222,7 +1196,10 @@ class SugarTvCard extends LitElement {
         for (const [valueTail, timeTail] of SugarTvCard.TIMESTAMP_SIBLINGS) {
             const id = siblingEntityId(glucose_value, valueTail, timeTail);
             if (!id) continue;
-            const parsed = SugarTvCard.parseTimestamp(states[id]?.state);
+            const parsed = SugarTvCard.readingTime(
+                states[id]?.state,
+                states[id],
+            );
             if (parsed) return parsed;
         }
 
@@ -1292,37 +1269,48 @@ class SugarTvCard extends LitElement {
                 no_attributes: true,
             });
 
+            // The card may have been pointed at another sensor meanwhile.
+            if (this.config.glucose_value !== entityId) return;
+
             const states = history[entityId];
             if (!states || states.length < 2) {
                 return;
             }
 
-            // Find the state closest to ~5 minutes before the current reading.
-            // reading_time may be a sensor-supplied measurement time while the
-            // history entries below are HA ingest times; the two can differ by
-            // the ingest lag, which is why the previous field is named for its
-            // source rather than matched to this one.
-            const currentTime =
-                new Date(this._data.reading_time).getTime() / 1000; // epoch seconds
-            const targetTime = currentTime - 5 * 60; // 5 min before current reading
-            let previousState = null;
+            const entries = states
+                .map((state) => ({
+                    value: state.s,
+                    // Support HA versions
+                    time: (state.lu || state.lc || state.t) * 1000,
+                }))
+                .filter(({ value, time }) => this._isValidValue(value) && time);
+
+            // reading_time can be the sensor's own clock, while history is
+            // stamped when Home Assistant stored the reading, some lag later.
+            // Find the current reading's own entry to learn that lag; a value
+            // that only repeated has none. The minute of slack is for coarse
+            // sensor clocks: no CGM reports faster than that.
+            const slack = SugarTvCard.MIN_CADENCE_MS;
+            const readingTime = new Date(this._data.reading_time).getTime();
+            const own = entries.find(
+                ({ value, time }) =>
+                    value === this._data.value && time > readingTime - slack,
+            );
+            const lag = own ? own.time - readingTime : 0;
+
+            // The entry closest to 5 minutes before the current reading, which
+            // must not be the current reading itself: that draws a false "0".
+            const targetTime = readingTime - 5 * 60 * 1000;
+            let previous = null;
             let bestDiff = Infinity;
-            const seenTimes = [];
+            for (const { value, time } of entries) {
+                const measured = time - lag;
+                if (measured > readingTime - slack) continue;
 
-            for (const state of states) {
-                if (!this._isValidValue(state.s)) continue;
-
-                const stateTime = state.lu || state.lc || state.t; // Support HA versions
-                if (!stateTime) continue;
-                seenTimes.push(stateTime * 1000);
-
-                // Skip the current state — we need a different reading
-                if (Math.abs(stateTime - currentTime) < 1) continue;
-
-                const diff = Math.abs(stateTime - targetTime);
+                const diff = Math.abs(measured - targetTime);
                 if (diff < bestDiff) {
                     bestDiff = diff;
-                    previousState = state;
+                    previous = { value, measured };
                 }
             }
 
@@ -1330,20 +1318,19 @@ class SugarTvCard extends LitElement {
             // measure one: a flat stretch is exactly when the reading is most
             // likely to look stuck, and reverting to the 15 minute fallback
             // there would widen the window at the worst moment.
-            const cadence = SugarTvCard.cadenceFromHistory(seenTimes);
+            const cadence = SugarTvCard.cadenceFromHistory(
+                entries.map(({ time }) => time),
+            );
             if (cadence) {
                 this._cadenceMs = cadence;
                 this.requestUpdate();
             }
 
-            if (previousState) {
-                this._data.previous_value = previousState.s;
-                // History carries HA's ingest time, not the measurement time:
-                // the query asks for no_attributes, so a sensor-supplied
-                // timestamp is not available for previous readings.
-                this._data.previous_ingest_time = SugarTvCard.parseTimestamp(
-                    previousState.lu || previousState.lc || previousState.t,
-                );
+            if (previous) {
+                this._data.previous_value = previous.value;
+                this._data.previous_reading_time = new Date(
+                    previous.measured,
+                ).toISOString();
                 this.requestUpdate();
             }
         } catch (e) {
@@ -1410,7 +1397,7 @@ class SugarTvCard extends LitElement {
         // Everything below a minute lands here, including the negative age a
         // sensor clock running ahead of the browser produces. Both want the
         // same answer: "in 2 minutes" on a glucose card reads as a malfunction.
-        const minutes = Math.round(ms / 60000);
+        const minutes = Math.floor(ms / 60000);
         if (minutes < 1) {
             return new Intl.RelativeTimeFormat(locale || undefined, {
                 numeric: 'auto',
@@ -1421,7 +1408,7 @@ class SugarTvCard extends LitElement {
         // and an age that long only happens on a sensor that has stopped.
         return minutes < 60
             ? SugarTvCard.formatAgo(locale, minutes, 'minute')
-            : SugarTvCard.formatAgo(locale, Math.round(minutes / 60), 'hour');
+            : SugarTvCard.formatAgo(locale, Math.floor(minutes / 60), 'hour');
     }
 
     /**
@@ -1569,22 +1556,19 @@ class SugarTvCard extends LitElement {
     }
 
     _calculateDelta() {
-        const { value, previous_value, reading_time, previous_ingest_time } =
+        const { value, previous_value, reading_time, previous_reading_time } =
             this._data;
 
         if (
             !this._isValidValue(value) ||
             !this._isValidValue(previous_value) ||
-            reading_time === previous_ingest_time
+            reading_time === previous_reading_time
         ) {
             return null;
         }
 
-        // reading_time and previous_ingest_time are different clocks (see
-        // _fetchPreviousFromHistory); the gap is the ingest lag, small enough
-        // that the 9-minute gate below still holds.
         const timeDiff = Math.abs(
-            new Date(reading_time) - new Date(previous_ingest_time),
+            new Date(reading_time) - new Date(previous_reading_time),
         );
         if (timeDiff >= 540000) {
             // Strictly 9 minutes: delta makes sense only for standard ~5min CGM intervals
