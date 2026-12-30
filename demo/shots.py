@@ -14,7 +14,7 @@ comma in one would split the spec it belongs to.
 
 import subprocess
 import sys
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 BASE = "http://localhost:3000/demo/shot.html"
@@ -48,6 +48,32 @@ def spec(shape, value, trend, **options):
 # Window sizes are the stage plus its 48px padding, and a captioned figure
 # needs roughly 36px more height per row than the card itself.
 FIGURES = {
+    "hero": (
+        "904,476",
+        "sugartv-card-hero.png",
+        [
+            spec("380x140", value, trend, age=age, rel=1, pred=0, label=label)
+            for value, trend, age, label in (
+                (112, "steady", 2, "<b>In range</b>"),
+                (214, "rising", 1, "<b>High</b>"),
+                (52, "falling", 3, "<b>Urgent low</b>"),
+                (145, "rising", 25, "<b>No new readings</b>"),
+            )
+        ],
+    ),
+    # Uploaded by hand as the repository's social preview; not in the README.
+    "social-preview": (
+        "640,320",
+        "demo/social-preview.png",
+        [
+            spec("248x104", 112, "steady", age=2, rel=1, pred=0),
+            spec("248x104", 52, "falling", age=3, rel=1, pred=0),
+        ],
+        {
+            "title": "SugarTV Card",
+            "tagline": "Your glucose on your Home Assistant dashboard",
+        },
+    ),
     "layouts": (
         "1152,432",
         "sugartv-card-layouts.png",
@@ -187,8 +213,10 @@ FIGURES = {
 
 
 def shoot(name):
-    window, out, specs = FIGURES[name]
+    window, out, specs, *page = FIGURES[name]
     url = f"{BASE}?specs=" + ",".join(specs)
+    for params in page:
+        url += "&" + urlencode(params, quote_via=quote)
     subprocess.run(
         [
             CHROME,

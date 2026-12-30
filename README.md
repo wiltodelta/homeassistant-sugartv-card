@@ -3,41 +3,52 @@
 [![hacs_badge](https://img.shields.io/badge/HACS-Default-orange.svg?style=for-the-badge)](https://github.com/hacs/integration)
 [![Open your Home Assistant instance and open SugarTV Card inside HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=wiltodelta&repository=homeassistant-sugartv-card)
 
-Show glucose readings from your existing Home Assistant sensor on a Lovelace dashboard. Your [CGM integration](#supported-integrations) needs to be reporting readings before you [install SugarTV Card via HACS](#installing-via-hacs).
+**Your glucose, readable from across the room, on your Home Assistant dashboard.**
 
-![One synthetic reading in three dashboard slots. The two wide cards show the reading and trend in a row. The tall card stacks them.](sugartv-card-layouts.png)
+![Four SugarTV cards: a normal reading in black, a high one in dark orange, an urgent low on a red card, and an old reading faded to gray.](sugartv-card-hero.png)
 
-All three cards use the same YAML. The synthetic glucose sensor reported 145 mg/dL three minutes ago, up 5 mg/dL from the previous reading. The arrow shows the rising trend.
+SugarTV shows the current reading, where it is heading and how old it is, as
+large as the space allows. We built it for the screens around our apartment, so
+checking glucose is as easy as glancing at a clock.
+
+It works with the glucose sensor you already have in Home Assistant: Dexcom,
+Nightscout, FreeStyle Libre, Medtronic CareLink, Tandem and
+[more](#supported-integrations). Pick that sensor in the visual editor, or write
+two lines of YAML:
 
 ```yaml
 type: custom:sugartv-card
 glucose_value: sensor.jane_glucose_value
-glucose_trend: sensor.jane_glucose_trend
-relative_time: true
-show_prediction: false
 ```
 
-Replace the example entity IDs with yours. You can omit `glucose_trend` if the card [detects it automatically](#supported-integrations).
-
-In the [live demo](https://wiltodelta.github.io/homeassistant-sugartv-card/demo/), switch **Slot shape** from **Wide** to **Tall** to see how the layout changes.
-
-[Project page](https://wiltodelta.com/projects/sugartv/) · by [Victor Kuznetsov](https://wiltodelta.com/).
+**[Try the live demo](https://wiltodelta.github.io/homeassistant-sugartv-card/demo/)** · [Install](#installation) · [Project page](https://wiltodelta.com/projects/sugartv/) · by [Victor Kuznetsov](https://wiltodelta.com/)
 
 ## Features
 
-- **Multi-sensor support** — Dexcom, Nightscout, Nocturne, Sugar Sense, LibreView, LibreLink, LibreLinkUp, Carelink, Tandem, Medtrum EasyView, Glucifer, Gluroo (auto-detected)
-- Displays: current glucose, delta from previous reading, trend direction, last update time, glucose prediction, active insulin (optional)
-- Color-coded glucose zones (AGP/TIR standard thresholds)
-- Fades as a reading ages, on three rungs measured against the sensor's own
-  update interval — a current reading is drawn at full strength, and the card
-  loses contrast as the reading gets older
-- Tap to open HA more-info dialog with history graph
-- Automatic local time format and unit support (mmol/L and mg/dL)
-- Adapts to the space it is given: a wide slot lays the reading out in a row, a
-  tall or square one stacks it into a column, and the type scales to fill either.
-  No orientation option and no font sizes to set; a `view` option picks
-  between the classic row and a compact one with the time on top.
-- Visual configuration editor
+- **Trouble stands out.** The reading turns orange when it is high or low, and
+  the whole card turns red when it is urgent. The limits follow the international
+  time-in-range standard, and you can set your own.
+- **An old number never looks current.** When readings stop arriving, the card
+  fades to gray, even if Home Assistant itself loses the connection.
+- **The direction at a glance.** A trend arrow, the change since the previous
+  reading and a plain-language line such as "Expected to rise 30-45 mg/dL in 15
+  minutes".
+- **Little to set up.** For the [integrations listed below](#supported-integrations)
+  the card finds the trend by itself, and the reading time wherever the
+  integration publishes one.
+- **Fits any slot.** A row in a wide slot, a column in a tall one, with the type
+  scaled to fill it.
+- **Active insulin**, if you have a sensor for it.
+- **Speaks your language.** mg/dL and mmol/L, your clock and number format, and
+  all 64 languages Home Assistant ships.
+- **Feels native.** It follows your theme, has a visual editor, and a tap opens
+  the history graph.
+
+![The same card in three slots: two wide ones show a row, the tall one stacks it into a column.](sugartv-card-layouts.png)
+
+SugarTV displays what your integration reports. It is not a medical device and it
+has no alarms, so keep the alerts of your CGM app on and check there before
+treating.
 
 ## Supported integrations
 
@@ -254,8 +265,8 @@ and hiding that would be worse than showing it.
 
 There is no orientation option, on purpose. The card reads the shape of the
 slot it is given and picks the arrangement that fills it, so it stays right when
-you rearrange a dashboard instead of needing to be told again. The screenshot at the top shows both
-arrangements at three sizes.
+you rearrange a dashboard instead of needing to be told again. The
+picture under [Features](#features) shows both arrangements at three sizes.
 
 | Slot              | Layout                                     |
 | ----------------- | ------------------------------------------ |
@@ -499,21 +510,6 @@ each integration offers.
 
 **I wanted the vertical layout.** It follows the shape of the slot, not a
 setting. See Layout above.
-
-## Names that cannot be renamed
-
-Three strings in this project are external identities. Each one lives somewhere
-outside the repository, so changing it breaks existing installs rather than
-producing a rename to review.
-
-| String                                    | Where it lives                                               | What breaks                                                                                                          |
-| ----------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `wiltodelta/homeassistant-sugartv-card`   | The HACS default plugin list                                 | HACS resolves the card by repository path, so renaming the repository cuts off updates for everyone who installed it |
-| `sugartv-card.js` in `hacs.json`          | Release assets                                               | HACS downloads this exact filename from the release                                                                  |
-| `sugartv-card` in `customElements.define` | Every user's Lovelace config, as `type: custom:sugartv-card` | Cards stop rendering until each user edits their own dashboard                                                       |
-
-The `name` field in `package.json` is not one of them: nothing is published to
-npm under it, so it is free to change.
 
 ## Support
 

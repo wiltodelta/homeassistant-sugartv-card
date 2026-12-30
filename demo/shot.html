@@ -65,6 +65,23 @@
                 --ha-card-box-shadow:
                     0 2px 2px rgba(0, 0, 0, 0.07), 0 1px 5px rgba(0, 0, 0, 0.06);
             }
+            .heading {
+                flex-basis: 100%;
+                margin-bottom: -32px;
+                text-align: center;
+                color: #212121;
+            }
+            .heading h1 {
+                margin: 0 0 8px;
+                font-size: 44px;
+                line-height: 1.1;
+                font-weight: 500;
+            }
+            .heading p {
+                margin: 0;
+                font-size: 21px;
+                color: #5f6368;
+            }
             sugartv-card {
                 width: 100%;
                 height: 100%;
@@ -177,6 +194,16 @@
 
             customElements.whenDefined('sugartv-card').then(() => {
                 const stage = document.getElementById('stage');
+                if (params.has('title')) {
+                    const heading = document.createElement('div');
+                    heading.className = 'heading';
+                    const title = document.createElement('h1');
+                    title.textContent = params.get('title');
+                    const tagline = document.createElement('p');
+                    tagline.textContent = params.get('tagline');
+                    heading.append(title, tagline);
+                    stage.append(heading);
+                }
                 specs.forEach((spec) => {
                     const figure = document.createElement('div');
                     figure.className = 'figure';

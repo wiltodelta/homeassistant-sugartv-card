@@ -43,6 +43,11 @@ VALUE may be a state rather than a number: `unavailable` renders the
 `?unit=mmol/L` beside `?specs=` (default `mg/dL`), so a decimal VALUE without it
 is drawn as a rounded mg/dL reading.
 
+`?title=` and `?tagline=` put a heading above the cards. Only `social-preview`
+uses them: GitHub has no API for that image, so after re-shooting
+`demo/social-preview.png` upload it under the repository's Settings, Social
+preview.
+
 `shots.py` URL-encodes labels for you, and rejects one containing a comma, which
 would otherwise split the spec it belongs to.
 
