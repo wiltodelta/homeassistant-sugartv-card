@@ -1,0 +1,49 @@
+name: Lockfile audit
+
+on:
+    push:
+        branches:
+            - main
+        paths:
+            - 'package-lock.json'
+            - '.github/workflows/lockfile-audit.yml'
+    pull_request:
+        branches:
+            - main
+        paths:
+            - 'package-lock.json'
+            - '.github/workflows/lockfile-audit.yml'
+
+permissions:
+    contents: read
+
+jobs:
+    audit:
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        env:
+            OSV_VERSION: 2.8.1
+            OSV_SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Install osv-scanner
+              run: |
+                  curl -fsSL "https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}/osv-scanner_linux_amd64" -o "$RUNNER_TEMP/osv-scanner"
+                  echo "$OSV_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum --check
+                  chmod +x "$RUNNER_TEMP/osv-scanner"
+
+            # Every finding is printed; only one with a published fix fails.
+            - name: Scan package-lock.json
+              run: |
+                  code=0
+                  "$RUNNER_TEMP/osv-scanner" scan source --format json --lockfile package-lock.json > "$RUNNER_TEMP/osv.json" || code=$?
+                  # 1 means findings; anything higher is a scanner failure.
+                  if (( code > 1 )); then exit "$code"; fi
+                  jq '[.results[]?.packages[] | .package as $package | .vulnerabilities[]? | {
+                      package: "\($package.name)@\($package.version)",
+                      id,
+                      fixed: [.affected[]? | select(.package.name == $package.name) | .ranges[]?.events[]?.fixed // empty] | unique
+                  }]' "$RUNNER_TEMP/osv.json" > "$RUNNER_TEMP/findings.json"
+                  jq . "$RUNNER_TEMP/findings.json"
+                  jq -e 'all(.fixed == [])' "$RUNNER_TEMP/findings.json"

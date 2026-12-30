@@ -38,8 +38,5 @@
     },
     "dependencies": {
         "lit": "^3.3.3"
-    },
-    "overrides": {
-        "picomatch": "npm:@ryotsu/picomatch@4.0.7-a"
     }
 }
