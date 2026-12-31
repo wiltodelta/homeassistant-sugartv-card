@@ -12,12 +12,19 @@ carry markup and spaces, they must survive URL encoding, and a literal
 comma in one would split the spec it belongs to.
 """
 
+import argparse
+import os
+import queue
 import subprocess
 import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from urllib.parse import quote, urlencode
 
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-BASE = "http://localhost:3000/demo/shot.html"
+CHROME = os.environ.get("CHROME_BIN", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+BASE = os.environ.get("SHOT_BASE", "http://localhost:3000/demo/shot.html")
+LIGHT_ONLY_FIGURES = frozenset({"social-preview"})
 
 TRENDS = [
     "rising_quickly",
@@ -212,33 +219,83 @@ FIGURES = {
 }
 
 
-def shoot(name):
+def shoot(name: str, theme: str = "light", profile_dir: Path | None = None) -> None:
     window, out, specs, *page = FIGURES[name]
     url = f"{BASE}?specs=" + ",".join(specs)
     for params in page:
         url += "&" + urlencode(params, quote_via=quote)
-    subprocess.run(
-        [
-            CHROME,
-            "--headless",
-            "--disable-gpu",
-            "--hide-scrollbars",
-            "--force-device-scale-factor=2",
-            "--virtual-time-budget=8000",
-            f"--window-size={window}",
-            f"--screenshot={out}",
-            url,
-        ],
-        check=True,
-        capture_output=True,
+    if theme == "dark":
+        out = str(Path(out).with_stem(f"{Path(out).stem}-dark"))
+        url += "&theme=dark"
+    headless_flag = "--headless" if "headless-shell" in Path(CHROME).name else "--headless=new"
+
+    def _run(profile: Path) -> None:
+        subprocess.run(
+            [
+                CHROME,
+                headless_flag,
+                "--disable-gpu",
+                "--hide-scrollbars",
+                f"--user-data-dir={profile}",
+                "--force-device-scale-factor=2",
+                "--virtual-time-budget=8000",
+                f"--window-size={window}",
+                f"--screenshot={out}",
+                url,
+            ],
+            check=True,
+            capture_output=True,
+        )
+
+    if profile_dir is not None:
+        _run(profile_dir)
+    else:
+        with tempfile.TemporaryDirectory(prefix="sugartv-shot-") as tmpdir:
+            _run(Path(tmpdir) / "profile")
+    print(f"{out}  ({window}, {theme})")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--theme",
+        choices=("light", "dark", "both"),
+        default="both",
+        help="Which color theme(s) to capture (default: both).",
     )
-    print(f"{out}  ({window})")
+    parser.add_argument("figures", nargs="*", help="Figure names to capture (default: all).")
+    args = parser.parse_args(argv)
 
-
-if __name__ == "__main__":
-    wanted = sys.argv[1:] or list(FIGURES)
+    wanted = args.figures or list(FIGURES)
     unknown = [name for name in wanted if name not in FIGURES]
     if unknown:
         sys.exit(f"unknown figure(s): {', '.join(unknown)}")
-    for name in wanted:
-        shoot(name)
+    themes = ("light", "dark") if args.theme == "both" else (args.theme,)
+    jobs = [
+        (name, theme)
+        for name in wanted
+        for theme in themes
+        if not (theme == "dark" and name in LIGHT_ONLY_FIGURES)
+    ]
+    if not jobs:
+        return 0
+    workers = min(4, len(jobs))
+    with tempfile.TemporaryDirectory(prefix="sugartv-shots-") as tmpdir:
+        pool: queue.Queue[Path] = queue.Queue()
+        for i in range(workers):
+            pool.put(Path(tmpdir) / f"profile-{i}")
+
+        def _worker(job: tuple[str, str]) -> None:
+            profile = pool.get()
+            try:
+                shoot(job[0], theme=job[1], profile_dir=profile)
+            finally:
+                pool.put(profile)
+
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            list(ex.map(_worker, jobs))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

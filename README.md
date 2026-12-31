@@ -5,7 +5,13 @@
 
 **Your glucose, readable from across the room, on your Home Assistant dashboard.**
 
-![Four SugarTV cards: a normal reading in black, a high one in dark orange, an urgent low on a red card, and an old reading faded to gray.](sugartv-card-hero.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="sugartv-card-hero-dark.png" />
+  <img
+    src="sugartv-card-hero.png"
+    alt="Four SugarTV cards: a normal reading in range, a high one in orange, an urgent low on a red card, and an old reading faded to gray."
+  />
+</picture>
 
 SugarTV shows the current reading, where it is heading and how old it is, as
 large as the space allows. We built it for the screens around our apartment, so
@@ -44,7 +50,13 @@ glucose_value: sensor.jane_glucose_value
 - **Feels native.** It follows your theme, has a visual editor, and a tap opens
   the history graph.
 
-![The same card in three slots: two wide ones show a row, the tall one stacks it into a column.](sugartv-card-layouts.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="sugartv-card-layouts-dark.png" />
+  <img
+    src="sugartv-card-layouts.png"
+    alt="The same card in three slots: two wide ones show a row, the tall one stacks it into a column."
+  />
+</picture>
 
 SugarTV displays what your integration reports. It is not a medical device and it
 has no alarms, so keep the alerts of your CGM app on and check there before
@@ -185,7 +197,10 @@ They are deliberately not separate card options. A card showing 15:12 beside 8.1
 is half German and half English, so the clock, the decimal separator and the
 digits are decided together or the card contradicts itself.
 
-![One reading's age in four languages](sugartv-card-languages.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="sugartv-card-languages-dark.png" />
+  <img src="sugartv-card-languages.png" alt="One reading's age in four languages" />
+</picture>
 
 The card is translated into all 64 languages Home Assistant ships, and a test
 fails when Home Assistant adds one the card has not caught up with. Only English
@@ -212,7 +227,10 @@ The seven arrows are the same set whatever your integration calls them: the card
 normalizes Dexcom's names, Nightscout's directions, LibreView's numbers and
 Carelink's spellings onto these.
 
-![The seven trend arrows](sugartv-card-trends.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="sugartv-card-trends-dark.png" />
+  <img src="sugartv-card-trends.png" alt="The seven trend arrows" />
+</picture>
 
 ### Active insulin
 
@@ -223,7 +241,13 @@ projection: what is on board now, ahead of the number the way the time is,
 while everything derived from the trend (the delta, the forecast) stays
 below.
 
-![The insulin line with the forecast on, and on its own](sugartv-card-insulin.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="sugartv-card-insulin-dark.png" />
+  <img
+    src="sugartv-card-insulin.png"
+    alt="The insulin line with the forecast on, and on its own"
+  />
+</picture>
 
 ```yaml
 type: custom:sugartv-card
@@ -295,7 +319,13 @@ column starts giving a larger reading than the row.
 
 `view` changes how the row reads; the column looks the same in both.
 
-![The classic and the compact view side by side](sugartv-card-views.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="sugartv-card-views-dark.png" />
+  <img
+    src="sugartv-card-views.png"
+    alt="The classic and the compact view side by side"
+  />
+</picture>
 
 | View      | Row                                                                    |
 | --------- | ---------------------------------------------------------------------- |
@@ -373,7 +403,13 @@ actually want to know, and next to a real clock it reads as a second clock. Set
 instead: "14 min ago", "14 мин назад", "vor 14 Min". Under a minute it reads
 "now", past an hour it counts in hours.
 
-![The same reading with the clock and with its age](sugartv-card-relative-time.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="sugartv-card-relative-time-dark.png" />
+  <img
+    src="sugartv-card-relative-time.png"
+    alt="The same reading with the clock and with its age"
+  />
+</picture>
 
 It is one or the other, not both. Every word comes from the browser's own locale
 data rather than from anything the card ships, so it is right in every language
@@ -402,7 +438,13 @@ strength, and the card loses contrast as the reading gets older. Older is never
 brighter, so you can read the card's health from across a room without reading
 the time at all.
 
-![A current reading, one that has missed a poll, and a stale one](sugartv-card-age-tiers.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="sugartv-card-age-tiers-dark.png" />
+  <img
+    src="sugartv-card-age-tiers.png"
+    alt="A current reading, one that has missed a poll, and a stale one"
+  />
+</picture>
 
 | Age              | What it looks like             | Reading it          |
 | ---------------- | ------------------------------ | ------------------- |
@@ -456,7 +498,13 @@ disabled, fifteen minutes is what you get.
 
 Color-coded zones are enabled by default using the [AGP/TIR international standard](https://diabetesjournals.org/care/article/42/8/1593/36034) thresholds.
 
-![An urgent low, an in-range and a high reading](sugartv-card-zones.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="sugartv-card-zones-dark.png" />
+  <img
+    src="sugartv-card-zones.png"
+    alt="An urgent low, an in-range and a high reading"
+  />
+</picture>
 
 | Zone        | mg/dL     | mmol/L      | Style                      |
 | ----------- | --------- | ----------- | -------------------------- |

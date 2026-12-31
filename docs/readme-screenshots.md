@@ -7,12 +7,13 @@ a change to the card is re-shot rather than re-cropped:
 
 ```bash
 node demo/server.js &
-python3 demo/shots.py             # every figure
-python3 demo/shots.py age-tiers   # one, by name
+python3 demo/shots.py                    # every figure (light and dark)
+python3 demo/shots.py --theme dark hero  # one figure, dark theme only
 ```
 
-If installed Chrome exits with an error on a figure, set `CHROME` in the script to
-Playwright's `chrome-headless-shell` for the run.
+If installed Chrome exits with an error on a figure, set `CHROME_BIN` in the
+environment to Playwright's `chrome-headless-shell` (and optionally `SHOT_BASE`
+if serving on another port).
 
 Re-shooting is not idempotent: any card without an explicit `age` is rendered at
 `now`, so its clock reads whatever time it was taken. Only re-shoot the figures a
@@ -43,10 +44,11 @@ VALUE may be a state rather than a number: `unavailable` renders the
 `?unit=mmol/L` beside `?specs=` (default `mg/dL`), so a decimal VALUE without it
 is drawn as a rounded mg/dL reading.
 
-`?title=` and `?tagline=` put a heading above the cards. Only `social-preview`
-uses them: GitHub has no API for that image, so after re-shooting
-`demo/social-preview.png` upload it under the repository's Settings, Social
-preview.
+`?theme=dark` switches the page to dark mode (`color-scheme: dark` plus dark
+Home Assistant card variables). `?title=` and `?tagline=` put a heading above
+the cards. Only `social-preview` uses them (`social-preview` is light-only):
+GitHub has no API for that image, so after re-shooting `demo/social-preview.png`
+upload it under the repository's Settings, Social preview.
 
 `shots.py` URL-encodes labels for you, and rejects one containing a comma, which
 would otherwise split the spec it belongs to.
@@ -67,7 +69,7 @@ would otherwise split the spec it belongs to.
 5. **The captions are load-bearing on the age tiers.** Those three cards differ
    only in opacity; without a caption a reader cannot tell which rung is which,
    or that the difference is the subject.
-6. **The stage sets theme variables on `.ha-card`, and never styles
-   `sugartv-card`**: the card draws its own panel from them, and a rule in the
-   outer document outranks the card's `:host()` rules, so colouring the element
-   directly shoots black text on the red urgent zone.
+6. **The stage sets theme variables on `:root` (and `html[data-theme='dark']`),
+   and never styles `sugartv-card`**: the card draws its own panel from them,
+   and a rule in the outer document outranks the card's `:host()` rules, so
+   colouring the element directly shoots black text on the red urgent zone.
